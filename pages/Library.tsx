@@ -595,6 +595,7 @@ export const Library: React.FC = () => {
                         {searchQuery && (
                             <button
                                 onClick={() => setSearchQuery('')}
+                                data-tv-compact=""
                                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-white"
                             >
                                 <Icons.XCircle size={14} />
@@ -714,6 +715,10 @@ export const Library: React.FC = () => {
                                         <div
                                             key={idx}
                                             onClick={() => navigate(`/view/${item.magnetId}`, { state: { magnet: magnets.find(m => m.id === item.magnetId) } })}
+                                            tabIndex={0}
+                                            role="button"
+                                            aria-label={item.tmdbData?.title || item.tmdbData?.name || item.filename}
+                                            data-tv-card=""
                                             className="relative flex-none w-44 aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-white/5"
                                         >
                                             {poster ? (
@@ -758,6 +763,10 @@ export const Library: React.FC = () => {
                                         <div
                                             key={col.id}
                                             onClick={() => setActiveCustomCollectionId(col.id)}
+                                            tabIndex={0}
+                                            role="button"
+                                            aria-label={col.name}
+                                            data-tv-card=""
                                             className="group relative flex-none w-44 aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-brand-accent/40"
                                         >
                                             <SagaCollagePoster
@@ -789,6 +798,10 @@ export const Library: React.FC = () => {
                                         <div
                                             key={saga.collectionId}
                                             onClick={() => setActiveSagaId(saga.collectionId)}
+                                            tabIndex={0}
+                                            role="button"
+                                            aria-label={saga.name}
+                                            data-tv-card=""
                                             className="group relative flex-none w-44 aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-white/5"
                                         >
                                             {poster ? (

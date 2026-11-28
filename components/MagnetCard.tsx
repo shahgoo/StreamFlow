@@ -107,6 +107,10 @@ export const MagnetCardComponent: React.FC<MagnetCardProps> = ({ magnet, posterP
     return (
         <div 
             onClick={() => onClick(magnet)}
+            tabIndex={0}
+            role="button"
+            aria-label={displayName}
+            data-tv-card=""
             className="group relative bg-brand-800 rounded-2xl overflow-hidden shadow-lg cursor-pointer transform-gpu will-change-transform transition-all duration-300 hover:scale-105 hover:shadow-glow-accent-lg hover:ring-2 hover:ring-brand-accent/70 aspect-[2/3] animate-fade-in"
             style={{ contentVisibility: 'auto', containIntrinsicSize: '200px 300px' }}
         >
@@ -178,6 +182,7 @@ export const MagnetCardComponent: React.FC<MagnetCardProps> = ({ magnet, posterP
             <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
                 <button
                     onClick={handleFavoriteClick}
+                    data-tv-compact=""
                     className={`p-2 rounded-xl shadow-md backdrop-blur-md transition-all duration-200 ${
                         isFav 
                         ? 'bg-red-500 text-white scale-110 shadow-red-500/50' 

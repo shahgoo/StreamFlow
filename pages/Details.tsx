@@ -637,7 +637,7 @@ export const Details: React.FC = () => {
                                                           <button
                                                               onClick={() => handlePlay(file)}
                                                               disabled={unlocking === file.link}
-                                                              className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity"
+                                                              className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                                           >
                                                               {unlocking === file.link ? (
                                                                   <Icons.RefreshCw className="animate-spin h-8 w-8 text-white" />
@@ -730,7 +730,7 @@ export const Details: React.FC = () => {
                                                               <button
                                                                   onClick={() => handlePlay({ filename: file.filename, link: file.link, magnetId: magnet.id, fileIndex: idx })}
                                                                   disabled={unlocking === file.link}
-                                                                  className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity"
+                                                                  className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                                               >
                                                                   {unlocking === file.link ? (
                                                                       <Icons.RefreshCw className="animate-spin h-8 w-8 text-white" />
@@ -767,6 +767,7 @@ export const Details: React.FC = () => {
                                                                               setSearchResults([]);
                                                                               setIsEditModalOpen(true);
                                                                           }}
+                                                                          data-tv-compact=""
                                                                           className="text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all border border-white/10"
                                                                           title="Modifier l'association TMDB de ce fichier"
                                                                       >
@@ -983,13 +984,13 @@ export const Details: React.FC = () => {
 
             {/* MODALE DE CORRECTION DES INFOS METADONNEES */}
             {isEditModalOpen && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-                    <div className="bg-brand-800 w-full max-w-lg rounded-2xl shadow-2xl border border-white/10 flex flex-col max-h-[90vh]">
+                <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm tv-safe">
+                    <div role="dialog" aria-modal="true" className="bg-brand-800 w-full max-w-lg rounded-2xl shadow-2xl border border-white/10 flex flex-col max-h-[90vh]">
                         <div className="p-6 border-b border-white/10 flex justify-between items-center">
                             <h3 className="text-xl font-bold text-white truncate max-w-xs sm:max-w-md">
                                 {editingFile ? `Corriger infos : ${parseMagnetName(editingFile).title}` : "Corriger les infos"}
                             </h3>
-                            <button onClick={() => { setIsEditModalOpen(false); setEditingFile(null); }} className="text-gray-400 hover:text-white">
+                            <button onClick={() => { setIsEditModalOpen(false); setEditingFile(null); }} data-tv-compact="" className="text-gray-400 hover:text-white">
                                 <Icons.XCircle size={24} />
                             </button>
                         </div>
@@ -1042,6 +1043,9 @@ export const Details: React.FC = () => {
                                     <div 
                                         key={res.id}
                                         onClick={() => setSelectedTmdb(res)}
+                                        tabIndex={0}
+                                        role="button"
+                                        data-tv-card=""
                                         className={`relative aspect-[2/3] rounded-lg overflow-hidden cursor-pointer border-2 transition-all ${selectedTmdb?.id === res.id ? 'border-brand-accent' : 'border-transparent hover:border-white/30'}`}
                                     >
                                         {res.poster_path ? (

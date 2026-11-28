@@ -72,8 +72,8 @@ export const CreateCollectionModal: React.FC<CreateCollectionModalProps> = ({
     });
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-            <div className="bg-brand-900 border border-white/10 rounded-3xl p-6 max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in tv-safe">
+            <div role="dialog" aria-modal="true" className="bg-brand-900 border border-white/10 rounded-3xl p-6 max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl">
                 
                 {/* En-tête */}
                 <div className="flex items-center justify-between pb-4 border-b border-white/10">
@@ -83,7 +83,7 @@ export const CreateCollectionModal: React.FC<CreateCollectionModalProps> = ({
                         </div>
                         <h3 className="text-xl font-extrabold text-white">Créer une Collection sur-mesure</h3>
                     </div>
-                    <button onClick={onClose} className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/5">
+                    <button onClick={onClose} data-tv-compact="" className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/5">
                         <Icons.XCircle size={20} />
                     </button>
                 </div>
@@ -128,6 +128,8 @@ export const CreateCollectionModal: React.FC<CreateCollectionModalProps> = ({
                                         <div
                                             key={m.id}
                                             onClick={() => toggleMagnetSelection(m.id)}
+                                            tabIndex={0}
+                                            role="button"
                                             className={`p-2 rounded-xl border cursor-pointer flex items-center space-x-2 transition-all ${
                                                 isSelected 
                                                 ? 'bg-brand-accent/15 border-brand-accent text-white font-bold' 
@@ -169,6 +171,8 @@ export const CreateCollectionModal: React.FC<CreateCollectionModalProps> = ({
                                     <div
                                         key={m.id}
                                         onClick={() => toggleMagnetSelection(m.id)}
+                                        tabIndex={0}
+                                        role="button"
                                         className={`p-2 rounded-2xl border cursor-pointer flex items-center space-x-3 transition-all ${
                                             isSelected 
                                             ? 'bg-brand-accent/20 border-brand-accent text-white' 

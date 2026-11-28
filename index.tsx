@@ -3,6 +3,9 @@ import ReactDOM from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
 import App from './App';
 import './globals.css';
+import { initTvNavigation } from './utils/tvNavigation';
+
+initTvNavigation();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

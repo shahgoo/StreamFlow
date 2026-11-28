@@ -136,3 +136,40 @@ body {
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.3);
 }
+
+/* Android TV / D-pad navigation mode (inactive on web unless forced) */
+html.tv-mode {
+  cursor: none;
+}
+html.tv-mode *:focus {
+  outline: none;
+}
+html.tv-mode :is(a, button, input, select, textarea, [tabindex]):focus {
+  outline: 3px solid var(--color-brand-accent);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(245, 166, 35, 0.25), var(--shadow-glow-accent-lg);
+  position: relative;
+  z-index: 5;
+}
+html.tv-mode [data-tv-card] {
+  transition: transform 0.15s ease-out;
+  will-change: transform;
+}
+html.tv-mode [data-tv-card]:focus {
+  transform: scale(1.06);
+}
+html.tv-mode body {
+  padding: 5vh 5vw; /* 5% overscan safe area */
+}
+html.tv-mode nav {
+  top: 5vh !important;
+  bottom: 5vh !important;
+  left: 5vw !important;
+  border-radius: 1.5rem;
+}
+html.tv-mode .tv-safe {
+  padding: 5vh 5vw; /* fixed full-screen overlays */
+}
+html.tv-mode :is(button, a, [role="button"]):not([data-tv-compact]) {
+  min-height: 48px;
+}
