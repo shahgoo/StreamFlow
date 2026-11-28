@@ -27,7 +27,13 @@ import {
   FolderPlus,
   Plus,
   Star,
-  Bookmark
+  Bookmark,
+  Maximize,
+  Minimize,
+  SkipBack,
+  SkipForward,
+  Pause,
+  X
 } from 'lucide-react';
 
 export const Icons = {
@@ -58,5 +64,11 @@ export const Icons = {
   FolderPlus,
   Plus,
   Star,
-  Bookmark
+  Bookmark,
+  Maximize,
+  Minimize,
+  SkipBack,
+  SkipForward,
+  Pause,
+  X
 };

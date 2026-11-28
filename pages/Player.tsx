@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Icons } from '../components/Icon';
+import { VideoPlayer } from '../components/VideoPlayer';
 import { TMDBService } from '../services/tmdb';
 import { WatchHistoryService } from '../services/watchHistory';
 import { StreamFlowPlayer, isNativeApp } from '../services/nativePlayer';
 import { playInApp, PlaylistEntry } from '../services/inAppPlayer';
+import { checkBrowserCompat } from '../utils/browserCompat';
 
 export const Player: React.FC = () => {
     const { state } = useLocation();
@@ -14,6 +16,7 @@ export const Player: React.FC = () => {
     const [openingVlc, setOpeningVlc] = useState(false);
     const [openingInApp, setOpeningInApp] = useState(false);
     const [nativeError, setNativeError] = useState<string | null>(null);
+    const [showWebPlayer, setShowWebPlayer] = useState(false);
 
     const streamUrl = state?.streamUrl;
     const filename = state?.filename || 'Vidéo';
@@ -30,6 +33,7 @@ export const Player: React.FC = () => {
         ''
     ).trim();
     const native = isNativeApp();
+    const compat = useMemo(() => (native ? null : checkBrowserCompat(filename)), [filename, native]);
 
     // Redirection si aucun flux
     if (!streamUrl) {
@@ -270,30 +274,65 @@ export const Player: React.FC = () => {
                                 </button>
                             </>
                         ) : (
-                            <button 
-                                onClick={openVlcAndroid}
-                                className="w-full flex items-center justify-center py-4 bg-orange-600 hover:bg-orange-500 text-white rounded-2xl font-bold text-base shadow-xl shadow-orange-950/20 transition-all active:scale-[0.98]"
-                            >
-                                <Icons.ExternalLink size={20} className="mr-2" />
-                                Ouvrir avec VLC (Android)
-                            </button>
+                            <>
+                                <button
+                                    onClick={() => setShowWebPlayer(true)}
+                                    className="w-full flex items-center justify-center py-4 bg-brand-accent hover:bg-amber-400 text-black rounded-2xl font-bold text-base shadow-xl transition-all active:scale-[0.98]"
+                                >
+                                    <Icons.Play size={20} className="mr-2" fill="currentColor" />
+                                    Lire dans le navigateur
+                                </button>
+
+                                {compat && compat.level !== 'ok' && (
+                                    <div
+                                        className={`rounded-2xl p-4 text-xs border space-y-1.5 ${
+                                            compat.level === 'unsupported'
+                                                ? 'bg-red-500/10 border-red-500/40 text-red-200'
+                                                : 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                                        }`}
+                                    >
+                                        <div className="flex items-center gap-2 font-bold">
+                                            <Icons.AlertCircle size={15} className="shrink-0" />
+                                            <span>Compatibilité navigateur limitée</span>
+                                        </div>
+                                        <ul className="list-disc list-inside space-y-0.5 text-[11px] opacity-90">
+                                            {compat.reasons.map((reason, idx) => (
+                                                <li key={idx}>{reason}</li>
+                                            ))}
+                                        </ul>
+                                        <p className="text-[11px] opacity-80">
+                                            Si la lecture échoue, utilisez VLC ou copiez le lien ci-dessous.
+                                        </p>
+                                    </div>
+                                )}
+
+                                <button
+                                    onClick={openVlcAndroid}
+                                    className="w-full flex items-center justify-center py-3 bg-brand-800/60 hover:bg-brand-800 text-white rounded-xl font-bold text-xs border border-white/10 transition-all active:scale-[0.98]"
+                                >
+                                    <Icons.ExternalLink size={16} className="mr-2" />
+                                    Ouvrir avec VLC (Android)
+                                </button>
+                            </>
                         )}
 
                         <div className={native ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
                             {!native && (
-                                <button 
+                                <button
                                     onClick={openVlcUniversal}
-                                    className="flex items-center justify-center py-3 bg-brand-800/50 hover:bg-brand-800 text-white rounded-xl font-bold border border-white/5 transition-all active:scale-[0.98] text-xs"
+                                    className="flex items-center justify-center py-3 bg-brand-800/60 hover:bg-brand-800 text-white rounded-xl font-bold border border-white/10 transition-all active:scale-[0.98] text-xs"
                                 >
                                     <Icons.Play size={16} className="mr-2" />
                                     VLC Universel (vlc://)
                                 </button>
                             )}
 
-                            <button 
+                            <button
                                 onClick={copyToClipboard}
-                                className={`flex items-center justify-center py-3 rounded-xl font-bold transition-all active:scale-[0.98] border border-white/5 text-xs ${
-                                    copied ? 'bg-green-600 text-white' : 'bg-brand-800/50 text-white hover:bg-brand-800'
+                                className={`flex items-center justify-center py-3 rounded-xl font-bold transition-all active:scale-[0.98] border text-xs ${
+                                    copied
+                                        ? 'bg-green-600 text-white border-green-500/40'
+                                        : 'bg-brand-800/60 border-white/10 text-white hover:bg-brand-800'
                                 }`}
                             >
                                 {copied ? <Icons.CheckCircle size={16} className="mr-2" /> : <Icons.Copy size={16} className="mr-2" />}
@@ -302,10 +341,10 @@ export const Player: React.FC = () => {
                         </div>
 
                         {!native && (
-                            <a 
-                                href={streamUrl} 
+                            <a
+                                href={streamUrl}
                                 download
-                                className="w-full flex items-center justify-center py-3 bg-brand-800/20 hover:bg-brand-800/40 text-text-secondary rounded-xl font-bold border border-white/5 transition-all active:scale-[0.98] text-xs"
+                                className="w-full flex items-center justify-center py-3 bg-brand-800/60 hover:bg-brand-800 text-text-secondary rounded-xl font-bold border border-white/10 transition-all active:scale-[0.98] text-xs"
                             >
                                 <Icons.Download size={16} className="mr-2" />
                                 Télécharger le fichier direct
@@ -343,6 +382,21 @@ export const Player: React.FC = () => {
 
                 </div>
             </div>
+
+            {!native && showWebPlayer && (
+                <VideoPlayer
+                    streamUrl={streamUrl}
+                    filename={filename}
+                    magnetId={magnetId}
+                    fileIndex={fileIndex}
+                    initialTime={initialTime}
+                    playlist={playlist}
+                    playlistIndex={playlistIndex}
+                    apiKey={apiKey}
+                    tmdbData={tmdbData}
+                    onClose={() => setShowWebPlayer(false)}
+                />
+            )}
         </div>
     );
 };
