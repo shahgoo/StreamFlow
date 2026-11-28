@@ -5,12 +5,10 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
-import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 
 @CapacitorPlugin(name = "StreamFlowPlayer")
@@ -53,33 +51,31 @@ class StreamFlowPlayerPlugin : Plugin() {
             }
         }
 
-        // Target VideoPlayerActivity directly so VLC does not bounce through StartActivity
-        // and immediately close the startActivityForResult session.
+        // VLC's VideoPlayerActivity is singleTask and relaunches itself in its own task;
+        // starting it for result cancels playback immediately, so always use a new task.
         val directIntent = buildBaseIntent().apply {
             component = ComponentName(VLC_PACKAGE, "org.videolan.vlc.gui.video.VideoPlayerActivity")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-
-        if (directIntent.resolveActivity(context.packageManager) != null) {
-            try {
-                startActivityForResult(call, directIntent, "handleVlcResult")
-                return
-            } catch (_: ActivityNotFoundException) {
-                // Fall back to generic VLC package launch below
-            }
-        }
-
         val fallbackIntent = buildBaseIntent().apply {
             setPackage(VLC_PACKAGE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
-        if (fallbackIntent.resolveActivity(context.packageManager) == null) {
+        val pm = context.packageManager
+        val intentToLaunch = when {
+            directIntent.resolveActivity(pm) != null -> directIntent
+            fallbackIntent.resolveActivity(pm) != null -> fallbackIntent
+            else -> null
+        }
+        if (intentToLaunch == null) {
             call.reject("VLC is not installed", "VLC_NOT_INSTALLED")
             return
         }
 
         try {
-            activity.startActivity(fallbackIntent)
+            activity.startActivity(intentToLaunch)
+            // External VLC cannot report its position back when launched in its own task
             call.resolve(
                 JSObject()
                     .put("positionMs", -1L)
@@ -88,18 +84,6 @@ class StreamFlowPlayerPlugin : Plugin() {
         } catch (_: ActivityNotFoundException) {
             call.reject("VLC is not installed", "VLC_NOT_INSTALLED")
         }
-    }
-
-    @ActivityCallback
-    private fun handleVlcResult(call: PluginCall?, result: ActivityResult) {
-        val data = result.data
-        val pos = data?.getLongExtra("extra_position", 0L) ?: 0L
-        val dur = data?.getLongExtra("extra_duration", 0L) ?: 0L
-        call?.resolve(
-            JSObject()
-                .put("positionMs", pos)
-                .put("durationMs", dur)
-        )
     }
 
     @PluginMethod
