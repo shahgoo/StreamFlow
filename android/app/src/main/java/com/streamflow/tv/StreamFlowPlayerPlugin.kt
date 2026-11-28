@@ -18,6 +18,37 @@ class StreamFlowPlayerPlugin : Plugin() {
         private const val VLC_PACKAGE = "org.videolan.vlc"
     }
 
+    override fun load() {
+        PlayerEventBus.sink = { data -> notifyListeners("playerEvent", data, true) }
+    }
+
+    @PluginMethod
+    fun play(call: PluginCall) {
+        val arr = call.getArray("items")
+        if (arr == null || arr.length() == 0) {
+            call.reject("items required", "ITEMS_REQUIRED")
+            return
+        }
+        val list = mutableListOf<PlayerSession.Item>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            list.add(
+                PlayerSession.Item(
+                    o.optString("title", "Vidéo"),
+                    o.optString("url", "").takeIf { it.isNotBlank() },
+                    o.optString("link", "").takeIf { it.isNotBlank() },
+                    o.optLong("startPositionMs", 0L)
+                )
+            )
+        }
+        PlayerSession.items = list
+        PlayerSession.startIndex = call.getInt("startIndex") ?: 0
+        PlayerSession.apiKey = call.getString("apiKey") ?: ""
+        PlayerSession.networkCachingMs = call.getInt("networkCachingMs") ?: 3000
+        activity.startActivity(Intent(context, PlayerActivity::class.java))
+        call.resolve()
+    }
+
     @PluginMethod
     fun isVlcInstalled(call: PluginCall) {
         val installed = try {
