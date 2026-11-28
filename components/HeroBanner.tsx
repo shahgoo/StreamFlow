@@ -50,7 +50,7 @@ export const HeroBannerComponent: React.FC<HeroBannerProps> = ({ mediaItems, onP
     const backdropUrl = TMDBService.getImageUrl(tmdb.backdrop_path, 'w1280');
 
     return (
-        <div className="relative w-full h-[55vh] md:h-[65vh] rounded-3xl overflow-hidden mb-8 group shadow-2xl border border-white/5 animate-fade-in transform-gpu">
+        <div className="tv-hero relative w-full h-[55vh] md:h-[65vh] rounded-3xl overflow-hidden mb-8 group shadow-2xl border border-white/5 animate-fade-in transform-gpu">
             {/* Image de fond avec effet de zoom et fondu */}
             {backdropUrl ? (
                 <div className="absolute inset-0">

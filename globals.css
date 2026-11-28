@@ -173,3 +173,6 @@ html.tv-mode .tv-safe {
 html.tv-mode :is(button, a, [role="button"]):not([data-tv-compact]) {
   min-height: 48px;
 }
+html.tv-mode .tv-hero {
+  height: 50vh;
+}

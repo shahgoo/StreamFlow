@@ -547,10 +547,10 @@ export const Library: React.FC = () => {
         <div className="pb-24 pt-4 md:pt-8 px-4 md:px-8 max-w-7xl mx-auto min-h-screen">
 
             {/* Section recherche & Onglets */}
-            <div className="sticky top-0 z-40 bg-brand-900/95 backdrop-blur-md pt-2 pb-4 border-b border-white/5 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <h1 className="text-3xl font-extrabold tracking-tight text-white hidden md:block">StreamFlow</h1>
+            <div className="sticky top-0 z-40 bg-brand-900/95 backdrop-blur-md pt-2 pb-4 border-b border-white/5 mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <h1 className="text-3xl font-extrabold tracking-tight text-white hidden lg:block">StreamFlow</h1>
 
-                <div className="flex items-center gap-4 w-full md:w-auto">
+                <div className="flex items-center gap-3 w-full lg:w-auto">
                     {/* Onglets */}
                     <div className="flex bg-brand-800/60 p-1 rounded-xl flex-1 md:flex-initial overflow-x-auto">
                         <button
@@ -616,8 +616,8 @@ export const Library: React.FC = () => {
             </div>
 
             {/* BARRE DE FILTRES AVANCÉS & CATÉGORIES */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 bg-brand-800/30 p-4 rounded-2xl border border-white/5 animate-fade-in">
-                <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar py-1">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-8 bg-brand-800/30 p-4 rounded-2xl border border-white/5 animate-fade-in">
+                <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar py-1 min-w-0">
                     <span className="text-[10px] font-extrabold text-text-muted uppercase tracking-wider mr-2">Catégories :</span>
                     {kidsMode ? (
                         <span className="bg-green-500/10 text-green-400 border border-green-500/20 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center">
@@ -674,7 +674,7 @@ export const Library: React.FC = () => {
                     {/* Bouton Créer une collection sur-mesure */}
                     <button
                         onClick={() => setIsCreateCollectionOpen(true)}
-                        className="bg-brand-accent/15 hover:bg-brand-accent hover:text-black text-brand-accent border border-brand-accent/30 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm"
+                        className="bg-brand-accent/15 hover:bg-brand-accent hover:text-black text-brand-accent border border-brand-accent/30 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm whitespace-nowrap shrink-0"
                         title="Créer une collection sur mesure"
                     >
                         <Icons.FolderPlus size={14} />
