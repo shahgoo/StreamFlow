@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { Capacitor } from '@capacitor/core';
 import App from './App';
 import './globals.css';
 
@@ -15,8 +16,8 @@ root.render(
   </React.StrictMode>
 );
 
-// Enregistrement du Service Worker pour le support PWA
-if ('serviceWorker' in navigator) {
+// Register Service Worker only on the web PWA (not inside native Capacitor shell)
+if (!Capacitor.isNativePlatform() && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch((err) => {
       console.error('Service Worker registration failed: ', err);
