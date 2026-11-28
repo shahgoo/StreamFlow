@@ -4,6 +4,7 @@ import { Icons } from '../components/Icon';
 import { TMDBService } from '../services/tmdb';
 import { WatchHistoryService } from '../services/watchHistory';
 import { StreamFlowPlayer, isNativeApp } from '../services/nativePlayer';
+import { playInApp, PlaylistEntry } from '../services/inAppPlayer';
 
 export const Player: React.FC = () => {
     const { state } = useLocation();
@@ -11,6 +12,7 @@ export const Player: React.FC = () => {
     const [copied, setCopied] = useState(false);
     const [vlcMissing, setVlcMissing] = useState(false);
     const [openingVlc, setOpeningVlc] = useState(false);
+    const [openingInApp, setOpeningInApp] = useState(false);
     const [nativeError, setNativeError] = useState<string | null>(null);
 
     const streamUrl = state?.streamUrl;
@@ -19,6 +21,14 @@ export const Player: React.FC = () => {
     const magnetId = state?.magnetId;
     const fileIndex = state?.fileIndex;
     const initialTime: number = state?.initialTime || 0;
+    const playlist: PlaylistEntry[] | undefined = state?.playlist;
+    const playlistIndex: number = state?.playlistIndex ?? 0;
+    const apiKey: string = (
+        state?.apiKey ||
+        localStorage.getItem('ad_apikey') ||
+        localStorage.getItem('ad_api_key') ||
+        ''
+    ).trim();
     const native = isNativeApp();
 
     // Redirection si aucun flux
@@ -32,6 +42,35 @@ export const Player: React.FC = () => {
             </div>
         );
     }
+
+    // Native in-app LibVLC player with playlist and progress sync
+    const openInAppPlayer = async () => {
+        setNativeError(null);
+        setOpeningInApp(true);
+        try {
+            const entries: PlaylistEntry[] =
+                playlist && playlist.length > 0
+                    ? playlist
+                    : [
+                          {
+                              filename,
+                              link: '',
+                              magnetId: magnetId ?? 0,
+                              fileIndex: fileIndex ?? 0,
+                              tmdbData,
+                          },
+                      ];
+            const startIdx = playlist && playlist.length > 0 ? playlistIndex : 0;
+            await playInApp(entries, startIdx, apiKey, {
+                url: streamUrl.trim(),
+                startPositionMs: Math.round(initialTime * 1000),
+            });
+        } catch (err: any) {
+            setNativeError(err?.message || 'Impossible de lancer le lecteur intégré.');
+        } finally {
+            setOpeningInApp(false);
+        }
+    };
 
     // Native VLC launch on Android TV / Capacitor with resume + history sync
     const openVlcNative = async () => {
@@ -169,6 +208,12 @@ export const Player: React.FC = () => {
                         </p>
                     </div>
 
+                    {native && playlist && playlist.length > 1 && (
+                        <p className="text-center text-xs text-brand-accent font-semibold">
+                            Lecture intégrée : enchaînement automatique de {playlist.length} fichiers
+                        </p>
+                    )}
+
                     {vlcMissing && (
                         <div className="bg-red-500/10 border border-red-500/40 rounded-2xl p-5 text-center space-y-4">
                             <p className="text-sm font-bold text-white">VLC n'est pas installé sur cette TV</p>
@@ -196,20 +241,34 @@ export const Player: React.FC = () => {
                     {/* Actions de lecture */}
                     <div className="space-y-3">
                         {native ? (
-                            <button
-                                onClick={openVlcNative}
-                                disabled={openingVlc}
-                                data-tv-autofocus=""
-                                autoFocus
-                                className="w-full flex items-center justify-center py-4 bg-orange-600 hover:bg-orange-500 text-white rounded-2xl font-bold text-base shadow-xl shadow-orange-950/20 transition-all active:scale-[0.98] disabled:opacity-60"
-                            >
-                                {openingVlc ? (
-                                    <Icons.RefreshCw size={20} className="mr-2 animate-spin" />
-                                ) : (
-                                    <Icons.Play size={20} className="mr-2" fill="currentColor" />
-                                )}
-                                {openingVlc ? 'Ouverture de VLC...' : 'Lire dans VLC'}
-                            </button>
+                            <>
+                                <button
+                                    onClick={openInAppPlayer}
+                                    disabled={openingInApp}
+                                    data-tv-autofocus=""
+                                    autoFocus
+                                    className="w-full flex items-center justify-center py-4 bg-brand-accent hover:bg-amber-400 text-black rounded-2xl font-bold text-base shadow-xl transition-all active:scale-[0.98] disabled:opacity-60"
+                                >
+                                    {openingInApp ? (
+                                        <Icons.RefreshCw size={20} className="mr-2 animate-spin" />
+                                    ) : (
+                                        <Icons.Play size={20} className="mr-2" fill="currentColor" />
+                                    )}
+                                    {openingInApp ? 'Ouverture du lecteur...' : 'Lire'}
+                                </button>
+                                <button
+                                    onClick={openVlcNative}
+                                    disabled={openingVlc}
+                                    className="w-full flex items-center justify-center py-3 bg-brand-800/60 hover:bg-brand-800 text-white rounded-xl font-bold text-xs border border-white/10 transition-all active:scale-[0.98] disabled:opacity-60"
+                                >
+                                    {openingVlc ? (
+                                        <Icons.RefreshCw size={16} className="mr-2 animate-spin" />
+                                    ) : (
+                                        <Icons.ExternalLink size={16} className="mr-2" />
+                                    )}
+                                    {openingVlc ? 'Ouverture de VLC...' : 'Lire dans VLC'}
+                                </button>
+                            </>
                         ) : (
                             <button 
                                 onClick={openVlcAndroid}

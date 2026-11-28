@@ -9,6 +9,7 @@ import { parseMagnetName } from '../utils/filename';
 import { useApp } from '../contexts/AppContext';
 import { WatchHistoryService, WatchProgress } from '../services/watchHistory';
 import { SagaCollagePoster } from '../components/SagaCollagePoster';
+import { isNativeApp } from '../services/nativePlayer';
 
 // Extended Magnet type to handle the passed state
 interface DetailedMagnet extends Magnet {
@@ -381,7 +382,10 @@ export const Details: React.FC = () => {
         fetchFileMetadata();
     }, [magnet?.id, filesToShow, tmdbApiKey]);
 
-    const handlePlay = async (fileObj: { filename: string, link: string, magnetId: number, fileIndex: number }) => {
+    const handlePlay = async (
+        fileObj: { filename: string; link: string; magnetId: number; fileIndex: number },
+        playlistFiles?: { filename: string; link: string; magnetId: number; fileIndex: number }[]
+    ) => {
         if (!adApiKey) return;
 
         setUnlocking(fileObj.link);
@@ -394,16 +398,30 @@ export const Details: React.FC = () => {
                 const progressKey = `${fileObj.magnetId}_${fileObj.fileIndex}`;
                 const progress = historyList[progressKey];
                 const specificTmdb = fileTmdbData[fileObj.filename] || richDetails || magnet.tmdbData;
+                const mappedPlaylist = playlistFiles?.map((f) => ({
+                    filename: f.filename,
+                    link: f.link,
+                    magnetId: f.magnetId,
+                    fileIndex: f.fileIndex,
+                    tmdbData: fileTmdbData[f.filename] || richDetails || magnet.tmdbData,
+                }));
+                const foundIndex = mappedPlaylist
+                    ? mappedPlaylist.findIndex((f) => f.link === fileObj.link)
+                    : -1;
+                const playlistIndex = foundIndex >= 0 ? foundIndex : 0;
 
-                navigate('/player', { 
-                    state: { 
-                        streamUrl: response.data.link, 
+                navigate('/player', {
+                    state: {
+                        streamUrl: response.data.link,
                         filename: fileObj.filename,
                         tmdbData: specificTmdb,
                         magnetId: fileObj.magnetId,
                         fileIndex: fileObj.fileIndex,
-                        initialTime: progress?.currentTime || 0
-                    } 
+                        initialTime: progress?.currentTime || 0,
+                        playlist: mappedPlaylist,
+                        playlistIndex,
+                        apiKey: adApiKey,
+                    },
                 });
             } else {
                 setError("Impossible de débrider ce lien: " + (response.error?.message || "Erreur"));
@@ -577,13 +595,26 @@ export const Details: React.FC = () => {
                          {/* Cas d'une Série : Affichage par Saisons */}
                          {magnet.mediaType === 'tv' || !!magnet.groupedMagnets ? (
                              <div className="space-y-6">
-                                 <div className="flex items-center justify-between border-b border-white/5 pb-3">
+                                 <div className="flex items-center justify-between border-b border-white/5 pb-3 gap-3">
                                       <h2 className="text-lg font-bold text-white tracking-wide">
                                            Épisodes de la Série
                                       </h2>
-                                      <span className="text-xs text-text-secondary font-mono">
-                                          {seasons.length} Saison(s)
-                                      </span>
+                                      <div className="flex items-center gap-3">
+                                          {isNativeApp() && (() => {
+                                              const epList = seasons.find(s => s.seasonNumber === activeSeason)?.episodes || [];
+                                              return epList.length > 0 ? (
+                                                  <button
+                                                      onClick={() => handlePlay(epList[0], epList)}
+                                                      className="bg-brand-accent text-black font-bold text-xs px-3.5 py-1.5 rounded-xl hover:bg-amber-400 transition-all"
+                                                  >
+                                                      Lire la saison
+                                                  </button>
+                                              ) : null;
+                                          })()}
+                                          <span className="text-xs text-text-secondary font-mono">
+                                              {seasons.length} Saison(s)
+                                          </span>
+                                      </div>
                                  </div>
 
                                  {/* Onglets des Saisons */}
@@ -635,7 +666,7 @@ export const Details: React.FC = () => {
                                                               </div>
                                                           )}
                                                           <button
-                                                              onClick={() => handlePlay(file)}
+                                                              onClick={() => handlePlay(file, seasons.find(s => s.seasonNumber === activeSeason)?.episodes)}
                                                               disabled={unlocking === file.link}
                                                               className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                                           >
@@ -680,13 +711,26 @@ export const Details: React.FC = () => {
                          ) : (
                              /* Cas d'un Film : Liste simple des vidéos */
                              <div className="space-y-4">
-                                 <div className="flex items-center justify-between border-b border-white/5 pb-3">
+                                 <div className="flex items-center justify-between border-b border-white/5 pb-3 gap-3">
                                       <h2 className="text-lg font-bold text-white tracking-wide">
                                            Fichier Vidéo
                                       </h2>
-                                      <span className="text-xs text-text-secondary font-mono">
-                                          {filesToShow.length} fichier(s)
-                                      </span>
+                                      <div className="flex items-center gap-3">
+                                          {isNativeApp() && filesToShow.length >= 2 && (
+                                              <button
+                                                  onClick={() => {
+                                                      const playlist = filesToShow.map((f, i) => ({ filename: f.filename, link: f.link, magnetId: magnet.id, fileIndex: i }));
+                                                      handlePlay(playlist[0], playlist);
+                                                  }}
+                                                  className="bg-brand-accent text-black font-bold text-xs px-3.5 py-1.5 rounded-xl hover:bg-amber-400 transition-all"
+                                              >
+                                                  Tout lire ({filesToShow.length})
+                                              </button>
+                                          )}
+                                          <span className="text-xs text-text-secondary font-mono">
+                                              {filesToShow.length} fichier(s)
+                                          </span>
+                                      </div>
                                  </div>
 
                                  {error && (
@@ -704,6 +748,7 @@ export const Details: React.FC = () => {
                                  ) : (
                                       <div className="space-y-3">
                                           {filesToShow.map((file, idx) => {
+                                              const moviePlaylist = filesToShow.map((f, i) => ({ filename: f.filename, link: f.link, magnetId: magnet.id, fileIndex: i }));
                                               const progressKey = `${magnet.id}_${idx}`;
                                               const progress = historyList[progressKey];
                                               const fileTmdb = fileTmdbData[file.filename];
@@ -728,7 +773,7 @@ export const Details: React.FC = () => {
                                                                   </div>
                                                               )}
                                                               <button
-                                                                  onClick={() => handlePlay({ filename: file.filename, link: file.link, magnetId: magnet.id, fileIndex: idx })}
+                                                                  onClick={() => handlePlay(moviePlaylist[idx], moviePlaylist)}
                                                                   disabled={unlocking === file.link}
                                                                   className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                                               >
@@ -795,7 +840,7 @@ export const Details: React.FC = () => {
                                                                   </span>
                                                                   
                                                                   <button
-                                                                      onClick={() => handlePlay({ filename: file.filename, link: file.link, magnetId: magnet.id, fileIndex: idx })}
+                                                                      onClick={() => handlePlay(moviePlaylist[idx], moviePlaylist)}
                                                                       disabled={unlocking === file.link}
                                                                       className="flex-none flex items-center justify-center bg-white text-black font-bold text-xs px-3.5 py-1.5 rounded-xl hover:bg-brand-accent hover:scale-105 active:scale-95 transition-all disabled:opacity-50"
                                                                   >
