@@ -2,31 +2,83 @@ import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Icons } from '../components/Icon';
 import { TMDBService } from '../services/tmdb';
+import { WatchHistoryService } from '../services/watchHistory';
+import { StreamFlowPlayer, isNativeApp } from '../services/nativePlayer';
 
 export const Player: React.FC = () => {
     const { state } = useLocation();
     const navigate = useNavigate();
     const [copied, setCopied] = useState(false);
+    const [vlcMissing, setVlcMissing] = useState(false);
+    const [openingVlc, setOpeningVlc] = useState(false);
+    const [nativeError, setNativeError] = useState<string | null>(null);
 
     const streamUrl = state?.streamUrl;
     const filename = state?.filename || 'Vidéo';
     const tmdbData = state?.tmdbData;
     const magnetId = state?.magnetId;
     const fileIndex = state?.fileIndex;
+    const initialTime: number = state?.initialTime || 0;
+    const native = isNativeApp();
 
     // Redirection si aucun flux
     if (!streamUrl) {
         return (
-            <div className="min-h-screen bg-brand-900 flex flex-col items-center justify-center p-6 text-center">
+            <div className="min-h-screen bg-brand-900 flex flex-col items-center justify-center p-6 text-center tv-safe">
                 <Icons.AlertCircle size={64} className="text-red-500 mb-4" />
                 <h2 className="text-xl font-bold">Erreur de flux</h2>
                 <p className="text-gray-400 mb-6">Aucun lien de streaming n'a été trouvé.</p>
-                <button onClick={() => navigate('/')} className="btn-glass px-6 py-2">Retour à l'accueil</button>
+                <button onClick={() => navigate('/')} data-tv-autofocus="" className="btn-glass px-6 py-2">Retour à l'accueil</button>
             </div>
         );
     }
 
-    // Lien Intent VLC Android (Recommandé)
+    // Native VLC launch on Android TV / Capacitor with resume + history sync
+    const openVlcNative = async () => {
+        setVlcMissing(false);
+        setNativeError(null);
+        setOpeningVlc(true);
+        try {
+            const result = await StreamFlowPlayer.openInVlc({
+                url: streamUrl.trim(),
+                title: filename,
+                positionMs: Math.round(initialTime * 1000),
+            });
+            if (
+                result &&
+                result.durationMs > 0 &&
+                magnetId !== undefined &&
+                fileIndex !== undefined
+            ) {
+                await WatchHistoryService.saveProgress(
+                    magnetId,
+                    fileIndex,
+                    filename,
+                    result.positionMs / 1000,
+                    result.durationMs / 1000,
+                    tmdbData
+                );
+            }
+        } catch (err: any) {
+            if (err?.code === 'VLC_NOT_INSTALLED' || String(err?.message || '').includes('VLC_NOT_INSTALLED')) {
+                setVlcMissing(true);
+            } else {
+                setNativeError(err?.message || 'Impossible de lancer VLC.');
+            }
+        } finally {
+            setOpeningVlc(false);
+        }
+    };
+
+    const handleInstallVlc = async () => {
+        try {
+            await StreamFlowPlayer.openPlayStore({ packageName: 'org.videolan.vlc' });
+        } catch (err: any) {
+            setNativeError(err?.message || "Impossible d'ouvrir le Play Store.");
+        }
+    };
+
+    // Lien Intent VLC Android (Recommandé sur navigateur web mobile)
     const openVlcAndroid = () => {
         const cleanUrl = streamUrl.trim();
         const intentUrl = `intent:${cleanUrl}#Intent;action=android.intent.action.VIEW;type=video/*;package=org.videolan.vlc;S.title=${encodeURIComponent(filename)};end`;
@@ -63,7 +115,7 @@ export const Player: React.FC = () => {
     const posterUrl = TMDBService.getImageUrl(tmdbData?.backdrop_path || tmdbData?.poster_path, 'w1280');
 
     return (
-        <div className="fixed inset-0 bg-brand-900 z-[100] flex flex-col overflow-hidden animate-fade-in">
+        <div className="fixed inset-0 bg-brand-900 z-[100] flex flex-col overflow-hidden animate-fade-in tv-safe">
             {/* Arrière-plan flouté premium */}
             <div className="absolute inset-0 z-0">
                 {posterUrl ? (
@@ -100,27 +152,74 @@ export const Player: React.FC = () => {
                         <h2 className="text-white text-base md:text-lg font-bold mb-1 line-clamp-2 leading-tight">
                             {filename}
                         </h2>
-                        <p className="text-text-secondary text-xs">Sélectionnez le mode de lecture pour ce fichier</p>
+                        <p className="text-text-secondary text-xs">
+                            {native && initialTime > 0
+                                ? `Reprise disponible à ${Math.floor(initialTime / 60)}m ${Math.floor(initialTime % 60)}s`
+                                : 'Sélectionnez le mode de lecture pour ce fichier'}
+                        </p>
                     </div>
+
+                    {vlcMissing && (
+                        <div className="bg-red-500/10 border border-red-500/40 rounded-2xl p-5 text-center space-y-4">
+                            <p className="text-sm font-bold text-white">VLC n'est pas installé sur cette TV</p>
+                            <p className="text-xs text-text-secondary">
+                                Installez VLC depuis le Google Play Store pour lire ce fichier vidéo.
+                            </p>
+                            <button
+                                onClick={handleInstallVlc}
+                                data-tv-autofocus=""
+                                autoFocus
+                                className="w-full flex items-center justify-center py-3.5 bg-brand-accent hover:bg-amber-400 text-black rounded-2xl font-bold text-sm shadow-lg transition-all"
+                            >
+                                <Icons.Download size={18} className="mr-2" />
+                                Installer VLC (Play Store)
+                            </button>
+                        </div>
+                    )}
+
+                    {nativeError && (
+                        <div className="bg-red-500/10 border border-red-500/40 text-red-200 p-4 rounded-2xl text-xs text-center">
+                            {nativeError}
+                        </div>
+                    )}
 
                     {/* Actions de lecture */}
                     <div className="space-y-3">
-                        <button 
-                            onClick={openVlcAndroid}
-                            className="w-full flex items-center justify-center py-4 bg-orange-600 hover:bg-orange-500 text-white rounded-2xl font-bold text-base shadow-xl shadow-orange-950/20 transition-all active:scale-[0.98]"
-                        >
-                            <Icons.ExternalLink size={20} className="mr-2" />
-                            Ouvrir avec VLC (Android)
-                        </button>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <button 
-                                onClick={openVlcUniversal}
-                                className="flex items-center justify-center py-3 bg-brand-800/50 hover:bg-brand-800 text-white rounded-xl font-bold border border-white/5 transition-all active:scale-[0.98] text-xs"
+                        {native ? (
+                            <button
+                                onClick={openVlcNative}
+                                disabled={openingVlc}
+                                data-tv-autofocus=""
+                                autoFocus
+                                className="w-full flex items-center justify-center py-4 bg-orange-600 hover:bg-orange-500 text-white rounded-2xl font-bold text-base shadow-xl shadow-orange-950/20 transition-all active:scale-[0.98] disabled:opacity-60"
                             >
-                                <Icons.Play size={16} className="mr-2" />
-                                VLC Universel (vlc://)
+                                {openingVlc ? (
+                                    <Icons.RefreshCw size={20} className="mr-2 animate-spin" />
+                                ) : (
+                                    <Icons.Play size={20} className="mr-2" fill="currentColor" />
+                                )}
+                                {openingVlc ? 'Ouverture de VLC...' : 'Lire dans VLC'}
                             </button>
+                        ) : (
+                            <button 
+                                onClick={openVlcAndroid}
+                                className="w-full flex items-center justify-center py-4 bg-orange-600 hover:bg-orange-500 text-white rounded-2xl font-bold text-base shadow-xl shadow-orange-950/20 transition-all active:scale-[0.98]"
+                            >
+                                <Icons.ExternalLink size={20} className="mr-2" />
+                                Ouvrir avec VLC (Android)
+                            </button>
+                        )}
+
+                        <div className={native ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
+                            {!native && (
+                                <button 
+                                    onClick={openVlcUniversal}
+                                    className="flex items-center justify-center py-3 bg-brand-800/50 hover:bg-brand-800 text-white rounded-xl font-bold border border-white/5 transition-all active:scale-[0.98] text-xs"
+                                >
+                                    <Icons.Play size={16} className="mr-2" />
+                                    VLC Universel (vlc://)
+                                </button>
+                            )}
 
                             <button 
                                 onClick={copyToClipboard}
@@ -133,41 +232,45 @@ export const Player: React.FC = () => {
                             </button>
                         </div>
 
-                        <a 
-                            href={streamUrl} 
-                            download
-                            className="w-full flex items-center justify-center py-3 bg-brand-800/20 hover:bg-brand-800/40 text-text-secondary rounded-xl font-bold border border-white/5 transition-all active:scale-[0.98] text-xs"
-                        >
-                            <Icons.Download size={16} className="mr-2" />
-                            Télécharger le fichier direct
-                        </a>
+                        {!native && (
+                            <a 
+                                href={streamUrl} 
+                                download
+                                className="w-full flex items-center justify-center py-3 bg-brand-800/20 hover:bg-brand-800/40 text-text-secondary rounded-xl font-bold border border-white/5 transition-all active:scale-[0.98] text-xs"
+                            >
+                                <Icons.Download size={16} className="mr-2" />
+                                Télécharger le fichier direct
+                            </a>
+                        )}
                     </div>
 
-                    {/* Aide en cas de lecteur manquant */}
-                    <div className="bg-white/5 border border-white/5 rounded-2xl p-4 text-center">
-                        <p className="text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-2.5">
-                            Si VLC n'est pas encore installé sur votre appareil :
-                        </p>
-                        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 text-xs font-semibold">
-                            <a 
-                                href="https://play.google.com/store/apps/details?id=org.videolan.vlc" 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                className="text-brand-accent hover:underline flex items-center"
-                            >
-                                <Icons.Download size={12} className="mr-1" /> Google Play Store (Android)
-                            </a>
-                            <span className="hidden sm:inline text-white/20">|</span>
-                            <a 
-                                href="https://www.videolan.org/vlc/" 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                className="text-brand-accent hover:underline flex items-center"
-                            >
-                                <Icons.ExternalLink size={12} className="mr-1" /> Site officiel (Windows / Mac)
-                            </a>
+                    {/* Aide en cas de lecteur manquant (web uniquement) */}
+                    {!native && (
+                        <div className="bg-white/5 border border-white/5 rounded-2xl p-4 text-center">
+                            <p className="text-[10px] font-bold text-text-secondary uppercase tracking-wider mb-2.5">
+                                Si VLC n'est pas encore installé sur votre appareil :
+                            </p>
+                            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 text-xs font-semibold">
+                                <a 
+                                    href="https://play.google.com/store/apps/details?id=org.videolan.vlc" 
+                                    target="_blank" 
+                                    rel="noopener noreferrer"
+                                    className="text-brand-accent hover:underline flex items-center"
+                                >
+                                    <Icons.Download size={12} className="mr-1" /> Google Play Store (Android)
+                                </a>
+                                <span className="hidden sm:inline text-white/20">|</span>
+                                <a 
+                                    href="https://www.videolan.org/vlc/" 
+                                    target="_blank" 
+                                    rel="noopener noreferrer"
+                                    className="text-brand-accent hover:underline flex items-center"
+                                >
+                                    <Icons.ExternalLink size={12} className="mr-1" /> Site officiel (Windows / Mac)
+                                </a>
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                 </div>
             </div>
