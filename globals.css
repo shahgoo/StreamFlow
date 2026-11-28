@@ -192,5 +192,12 @@ html.tv-mode :is(button, a, [role="button"]):not([data-tv-compact]) {
   min-height: 48px;
 }
 html.tv-mode .tv-hero {
-  height: 50vh;
+  height: 42vh;
+}
+html.tv-mode .tv-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: 0.875rem !important;
+}
+html.tv-mode .tv-row-card {
+  width: 8.25rem !important;
 }

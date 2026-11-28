@@ -719,7 +719,7 @@ export const Library: React.FC = () => {
                                             role="button"
                                             aria-label={item.tmdbData?.title || item.tmdbData?.name || item.filename}
                                             data-tv-card=""
-                                            className="relative flex-none w-44 aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-white/5"
+                                            className="relative flex-none w-44 tv-row-card aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-white/5"
                                         >
                                             {poster ? (
                                                 <img src={poster} alt={item.filename} className="w-full h-full object-cover opacity-80" />
@@ -767,7 +767,7 @@ export const Library: React.FC = () => {
                                             role="button"
                                             aria-label={col.name}
                                             data-tv-card=""
-                                            className="group relative flex-none w-44 aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-brand-accent/40"
+                                            className="group relative flex-none w-44 tv-row-card aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-brand-accent/40"
                                         >
                                             <SagaCollagePoster
                                                 posters={colPosters}
@@ -802,7 +802,7 @@ export const Library: React.FC = () => {
                                             role="button"
                                             aria-label={saga.name}
                                             data-tv-card=""
-                                            className="group relative flex-none w-44 aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-white/5"
+                                            className="group relative flex-none w-44 tv-row-card aspect-[2/3] bg-brand-800 rounded-xl overflow-hidden cursor-pointer shadow-lg transform transition-transform duration-300 hover:scale-[1.03] snap-start border border-white/5"
                                         >
                                             {poster ? (
                                                 <img src={poster} alt={saga.name} className="w-full h-full object-cover opacity-85 group-hover:opacity-100 transition-opacity" />
@@ -903,7 +903,7 @@ export const Library: React.FC = () => {
                             </p>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 md:gap-6">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 md:gap-6 tv-grid">
                             {filteredMagnets.map((item) => (
                                 <MagnetCard
                                     key={item.id}
