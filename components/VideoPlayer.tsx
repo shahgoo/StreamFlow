@@ -3,6 +3,16 @@ import { Icons } from './Icon';
 import { AlldebridService } from '../services/alldebrid';
 import { PlaylistEntry } from '../services/inAppPlayer';
 import { WatchHistoryService } from '../services/watchHistory';
+import {
+    AudioTrackInfo,
+    buildPlaybackPlan,
+    buildRemuxStreamUrl,
+    checkTranscoderHealth,
+    formatAudioTrackLabel,
+    probeDebridStream,
+    selectPreferredAudioTrack,
+} from '../services/streamRemux';
+import { downloadVlcM3u, isDebridStreamUrl } from '../utils/vlcLauncher';
 
 interface VideoPlayerProps {
     streamUrl: string;
@@ -24,6 +34,16 @@ interface CurrentPlaybackItem {
     fileIndex: number;
     tmdbData?: any;
     startTime: number;
+}
+
+interface ActiveSourceConfig {
+    mode: 'direct' | 'remux';
+    src: string;
+    startOffsetSec: number;
+    durationSec: number;
+    audioIndex: number;
+    transcodeVideo: boolean;
+    videoCodec: string | null;
 }
 
 const DEFAULT_ERROR_TEXT =
@@ -63,13 +83,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const unlockedUrlsRef = useRef<Map<number, string>>(new Map([[safeInitialIndex, streamUrl]]));
     const prefetchingRef = useRef<Set<number>>(new Set());
 
-    // Per-item timers and one-shot guards
+    // Per-item / per-source timers and one-shot guards
     const resumedItemRef = useRef<boolean>(false);
     const firstPlayingHandledRef = useRef<boolean>(false);
     const lastProgressSaveAtRef = useRef<number>(0);
     const controlsTimeoutRef = useRef<number | null>(null);
     const audioCheckTimerRef = useRef<number | null>(null);
     const videoWidthTimerRef = useRef<number | null>(null);
+    const retriedTranscodeRef = useRef<boolean>(false);
+    const retriedRemuxFromNoAudioRef = useRef<boolean>(false);
+
+    // Stream probing / remux state
+    const [activeSource, setActiveSource] = useState<ActiveSourceConfig | null>(null);
+    const [audioTracks, setAudioTracks] = useState<AudioTrackInfo[]>([]);
+    const [selectedAudioIndex, setSelectedAudioIndex] = useState<number>(0);
+    const [probedDuration, setProbedDuration] = useState<number>(0);
+    const [showAudioMenu, setShowAudioMenu] = useState<boolean>(false);
+    const [scrubTime, setScrubTime] = useState<number | null>(null);
 
     // UI States
     const [isPlaying, setIsPlaying] = useState(false);
@@ -89,6 +119,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     const isAndroidBrowser =
         typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
+    const playbackMode = activeSource?.mode ?? 'direct';
+    const streamOffsetSec = playbackMode === 'remux' ? activeSource?.startOffsetSec ?? 0 : 0;
+    const effectiveDuration =
+        playbackMode === 'remux' && probedDuration > 0
+            ? probedDuration
+            : Number.isFinite(duration) && duration > 0
+              ? duration
+              : probedDuration;
+    const effectiveTime = playbackMode === 'remux' ? streamOffsetSec + currentTime : currentTime;
+    const displayedTime = scrubTime !== null ? scrubTime : effectiveTime;
 
     const clearDiagnosticsTimers = useCallback(() => {
         if (audioCheckTimerRef.current !== null) {
@@ -126,21 +167,35 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         []
     );
 
-    const handleClose = useCallback(() => {
+    const getSnapshotProgress = useCallback(() => {
         const video = videoRef.current;
-        if (video && Number.isFinite(video.duration) && video.duration > 0) {
-            saveItemProgress(currentItem, video.currentTime, video.duration);
+        const rawCur = video ? video.currentTime : 0;
+        const rawDur = video ? video.duration : 0;
+        const time = activeSource?.mode === 'remux' ? activeSource.startOffsetSec + rawCur : rawCur;
+        const dur =
+            activeSource?.mode === 'remux' && probedDuration > 0
+                ? probedDuration
+                : Number.isFinite(rawDur) && rawDur > 0
+                  ? rawDur
+                  : probedDuration;
+        return { time, dur };
+    }, [activeSource, probedDuration]);
+
+    const handleClose = useCallback(() => {
+        const { time, dur } = getSnapshotProgress();
+        if (dur > 0) {
+            saveItemProgress(currentItem, time, dur);
         }
         onClose();
-    }, [currentItem, onClose, saveItemProgress]);
+    }, [currentItem, getSnapshotProgress, onClose, saveItemProgress]);
 
     const goTo = useCallback(
         async (targetIdx: number) => {
             if (!playlist || targetIdx < 0 || targetIdx >= playlist.length) return;
 
-            const video = videoRef.current;
-            if (video && Number.isFinite(video.duration) && video.duration > 0) {
-                saveItemProgress(currentItem, video.currentTime, video.duration);
+            const { time, dur } = getSnapshotProgress();
+            if (dur > 0) {
+                saveItemProgress(currentItem, time, dur);
             }
 
             clearDiagnosticsTimers();
@@ -148,9 +203,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             setErrorDetail(DEFAULT_ERROR_TEXT);
             setNoAudioWarning(false);
             setAudioBannerDismissed(false);
+            setShowAudioMenu(false);
+            setScrubTime(null);
             setIsLoading(true);
             setCurrentTime(0);
             setDuration(0);
+            setActiveSource(null);
 
             const entry = playlist[targetIdx];
             let resolvedUrl = unlockedUrlsRef.current.get(targetIdx);
@@ -195,7 +253,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 startTime: existing?.currentTime || 0,
             });
         },
-        [apiKey, clearDiagnosticsTimers, currentItem, playlist, saveItemProgress]
+        [apiKey, clearDiagnosticsTimers, currentItem, getSnapshotProgress, playlist, saveItemProgress]
     );
 
     const prefetchNext = useCallback(
@@ -225,18 +283,137 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         [apiKey, playlist]
     );
 
-    // Bind HTML5 video events for the active item
+    // Step 1: Probe currentItem and decide direct vs remux source
+    useEffect(() => {
+        const abortController = new AbortController();
+        retriedTranscodeRef.current = false;
+        retriedRemuxFromNoAudioRef.current = false;
+        setHasError(false);
+        setErrorDetail(DEFAULT_ERROR_TEXT);
+        setNoAudioWarning(false);
+        setAudioBannerDismissed(false);
+        setShowAudioMenu(false);
+        setScrubTime(null);
+        setAudioTracks([]);
+        setSelectedAudioIndex(0);
+        setProbedDuration(0);
+        setCurrentTime(0);
+        setDuration(0);
+        setIsLoading(true);
+        setActiveSource(null);
+
+        const resolveSource = async () => {
+            const probe = await probeDebridStream(currentItem.url, abortController.signal);
+            if (abortController.signal.aborted) return;
+
+            if (!probe) {
+                setActiveSource({
+                    mode: 'direct',
+                    src: currentItem.url,
+                    startOffsetSec: 0,
+                    durationSec: 0,
+                    audioIndex: 0,
+                    transcodeVideo: false,
+                    videoCodec: null,
+                });
+                return;
+            }
+
+            const plan = buildPlaybackPlan(probe, currentItem.filename);
+            setAudioTracks(probe.audioTracks);
+            setSelectedAudioIndex(plan.audioIndex);
+            setProbedDuration(probe.durationSec);
+
+            if (plan.mode === 'remux') {
+                const startOffset =
+                    currentItem.startTime > 5 &&
+                    (probe.durationSec === 0 || currentItem.startTime < probe.durationSec - 10)
+                        ? currentItem.startTime
+                        : 0;
+                const remuxUrl = buildRemuxStreamUrl({
+                    url: currentItem.url,
+                    startSec: startOffset,
+                    audioIndex: plan.audioIndex,
+                    transcodeVideo: plan.transcodeVideo,
+                    videoCodec: plan.videoCodec,
+                });
+                setActiveSource({
+                    mode: 'remux',
+                    src: remuxUrl,
+                    startOffsetSec: startOffset,
+                    durationSec: probe.durationSec,
+                    audioIndex: plan.audioIndex,
+                    transcodeVideo: plan.transcodeVideo,
+                    videoCodec: plan.videoCodec,
+                });
+            } else {
+                setActiveSource({
+                    mode: 'direct',
+                    src: currentItem.url,
+                    startOffsetSec: 0,
+                    durationSec: probe.durationSec,
+                    audioIndex: 0,
+                    transcodeVideo: false,
+                    videoCodec: plan.videoCodec,
+                });
+            }
+        };
+
+        resolveSource();
+
+        return () => {
+            abortController.abort();
+        };
+    }, [currentItem]);
+
+    // Step 2: Bind HTML5 video events for the resolved activeSource
     useEffect(() => {
         const video = videoRef.current;
         if (!video) return;
+        if (!activeSource) {
+            video.removeAttribute('src');
+            video.load();
+            return;
+        }
 
         resumedItemRef.current = false;
         firstPlayingHandledRef.current = false;
         lastProgressSaveAtRef.current = 0;
 
+        const retryWithVideoTranscode = () => {
+            if (
+                activeSource.mode !== 'remux' ||
+                activeSource.transcodeVideo ||
+                retriedTranscodeRef.current
+            ) {
+                return false;
+            }
+            retriedTranscodeRef.current = true;
+            clearDiagnosticsTimers();
+            const resumeAt = activeSource.startOffsetSec + (video.currentTime || 0);
+            const nextSrc = buildRemuxStreamUrl({
+                url: currentItem.url,
+                startSec: resumeAt,
+                audioIndex: activeSource.audioIndex,
+                transcodeVideo: true,
+                videoCodec: activeSource.videoCodec,
+            });
+            setIsLoading(true);
+            setCurrentTime(0);
+            setActiveSource({
+                ...activeSource,
+                src: nextSrc,
+                startOffsetSec: resumeAt,
+                transcodeVideo: true,
+            });
+            return true;
+        };
+
         const handleLoadedMetadata = () => {
             setDuration(video.duration);
+            video.playbackRate = playbackRate;
             if (
+                activeSource.mode === 'direct' &&
                 !resumedItemRef.current &&
                 currentItem.startTime > 5 &&
                 Number.isFinite(video.duration) &&
@@ -252,16 +429,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }
             videoWidthTimerRef.current = window.setTimeout(() => {
                 if (video.videoWidth === 0 && !video.paused && !video.ended) {
+                    if (retryWithVideoTranscode()) return;
                     setErrorDetail(DEFAULT_ERROR_TEXT);
                     setHasError(true);
                     setIsLoading(false);
                 }
-            }, 4000);
+            }, 4500);
             video.play().catch(() => {});
         };
 
         const handleCanPlay = () => {
             setIsLoading(false);
+            video.playbackRate = playbackRate;
             video.play().catch(() => {});
         };
 
@@ -269,21 +448,37 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
         const handlePauseState = () => {
             setIsPlaying(false);
-            if (!video.ended && Number.isFinite(video.duration) && video.duration > 0) {
-                saveItemProgress(currentItem, video.currentTime, video.duration);
+            const dur =
+                activeSource.mode === 'remux' && probedDuration > 0
+                    ? probedDuration
+                    : video.duration;
+            const time =
+                activeSource.mode === 'remux'
+                    ? activeSource.startOffsetSec + video.currentTime
+                    : video.currentTime;
+            if (!video.ended && Number.isFinite(dur) && dur > 0) {
+                saveItemProgress(currentItem, time, dur);
             }
         };
 
         const handleTimeUpdate = () => {
             setCurrentTime(video.currentTime);
             const now = Date.now();
+            const dur =
+                activeSource.mode === 'remux' && probedDuration > 0
+                    ? probedDuration
+                    : video.duration;
+            const time =
+                activeSource.mode === 'remux'
+                    ? activeSource.startOffsetSec + video.currentTime
+                    : video.currentTime;
             if (
-                Number.isFinite(video.duration) &&
-                video.duration > 0 &&
+                Number.isFinite(dur) &&
+                dur > 0 &&
                 now - lastProgressSaveAtRef.current >= 10000
             ) {
                 lastProgressSaveAtRef.current = now;
-                saveItemProgress(currentItem, video.currentTime, video.duration);
+                saveItemProgress(currentItem, time, dur);
             }
         };
 
@@ -301,7 +496,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 if (audioCheckTimerRef.current !== null) {
                     window.clearTimeout(audioCheckTimerRef.current);
                 }
-                audioCheckTimerRef.current = window.setTimeout(() => {
+                audioCheckTimerRef.current = window.setTimeout(async () => {
                     const anyVideo = video as any;
                     const noDecodedAudio =
                         !video.muted &&
@@ -309,16 +504,63 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             anyVideo.webkitAudioDecodedByteCount === 0 &&
                             video.currentTime > 3) ||
                             anyVideo.mozHasAudio === false);
-                    if (noDecodedAudio) {
-                        setNoAudioWarning(true);
+                    if (!noDecodedAudio) return;
+
+                    if (
+                        activeSource.mode === 'direct' &&
+                        isDebridStreamUrl(currentItem.url) &&
+                        !retriedRemuxFromNoAudioRef.current
+                    ) {
+                        const healthy = await checkTranscoderHealth();
+                        if (healthy) {
+                            retriedRemuxFromNoAudioRef.current = true;
+                            const resumeAt = video.currentTime || 0;
+                            const fallbackAudioIdx = selectPreferredAudioTrack(audioTracks);
+                            const nextSrc = buildRemuxStreamUrl({
+                                url: currentItem.url,
+                                startSec: resumeAt,
+                                audioIndex: fallbackAudioIdx,
+                                transcodeVideo: false,
+                                videoCodec: activeSource.videoCodec,
+                            });
+                            setIsLoading(true);
+                            setCurrentTime(0);
+                            setActiveSource({
+                                mode: 'remux',
+                                src: nextSrc,
+                                startOffsetSec: resumeAt,
+                                durationSec: probedDuration,
+                                audioIndex: fallbackAudioIdx,
+                                transcodeVideo: false,
+                                videoCodec: activeSource.videoCodec,
+                            });
+                            return;
+                        }
                     }
+
+                    setNoAudioWarning(true);
                 }, 5000);
             }
         };
 
         const handleEnded = () => {
-            if (Number.isFinite(video.duration) && video.duration > 0) {
-                saveItemProgress(currentItem, video.duration, video.duration);
+            const totalTime =
+                activeSource.mode === 'remux'
+                    ? activeSource.startOffsetSec + video.currentTime
+                    : video.duration;
+            const totalDur =
+                activeSource.mode === 'remux' && probedDuration > 0
+                    ? probedDuration
+                    : video.duration;
+
+            if (activeSource.mode === 'remux' && probedDuration > 0 && totalTime < probedDuration - 15) {
+                setIsPlaying(false);
+                setIsLoading(false);
+                return;
+            }
+
+            if (Number.isFinite(totalDur) && totalDur > 0) {
+                saveItemProgress(currentItem, totalDur, totalDur);
             }
             if (playlist && index + 1 < playlist.length) {
                 goTo(index + 1);
@@ -328,6 +570,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         };
 
         const handleError = () => {
+            if (retryWithVideoTranscode()) return;
             console.error('Erreur de décodage vidéo HTML5');
             setErrorDetail(DEFAULT_ERROR_TEXT);
             setHasError(true);
@@ -345,7 +588,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         video.addEventListener('ended', handleEnded);
         video.addEventListener('error', handleError);
 
-        video.src = currentItem.url;
+        video.src = activeSource.src;
         video.load();
 
         return () => {
@@ -364,7 +607,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             video.removeAttribute('src');
             video.load();
         };
-    }, [clearDiagnosticsTimers, currentItem, goTo, index, onClose, playlist, prefetchNext, saveItemProgress]);
+    }, [
+        activeSource,
+        audioTracks,
+        clearDiagnosticsTimers,
+        currentItem,
+        goTo,
+        index,
+        onClose,
+        playbackRate,
+        playlist,
+        prefetchNext,
+        probedDuration,
+        saveItemProgress,
+    ]);
 
     // Handle full screen state change
     useEffect(() => {
@@ -381,11 +637,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             window.clearTimeout(controlsTimeoutRef.current);
         }
         controlsTimeoutRef.current = window.setTimeout(() => {
-            if (isPlaying) {
+            if (isPlaying && !showAudioMenu) {
                 setShowControls(false);
             }
         }, 3000);
-    }, [isPlaying]);
+    }, [isPlaying, showAudioMenu]);
 
     const togglePlay = useCallback(() => {
         const video = videoRef.current;
@@ -398,11 +654,73 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         }
     }, [isPlaying]);
 
-    const seekRelative = useCallback((seconds: number) => {
-        const video = videoRef.current;
-        if (!video || !Number.isFinite(video.duration)) return;
-        video.currentTime = Math.max(0, Math.min(video.currentTime + seconds, video.duration));
-    }, []);
+    const seekToTime = useCallback(
+        (targetSec: number) => {
+            const clamped =
+                effectiveDuration > 0
+                    ? Math.max(0, Math.min(targetSec, Math.max(0, effectiveDuration - 1)))
+                    : Math.max(0, targetSec);
+
+            setScrubTime(null);
+            if (activeSource?.mode === 'remux') {
+                const nextSrc = buildRemuxStreamUrl({
+                    url: currentItem.url,
+                    startSec: clamped,
+                    audioIndex: activeSource.audioIndex,
+                    transcodeVideo: activeSource.transcodeVideo,
+                    videoCodec: activeSource.videoCodec,
+                });
+                setIsLoading(true);
+                setCurrentTime(0);
+                setActiveSource({
+                    ...activeSource,
+                    startOffsetSec: clamped,
+                    src: nextSrc,
+                });
+                return;
+            }
+
+            const video = videoRef.current;
+            if (!video || !Number.isFinite(video.duration)) return;
+            video.currentTime = clamped;
+            setCurrentTime(clamped);
+        },
+        [activeSource, currentItem.url, effectiveDuration]
+    );
+
+    const seekRelative = useCallback(
+        (seconds: number) => {
+            seekToTime(effectiveTime + seconds);
+        },
+        [effectiveTime, seekToTime]
+    );
+
+    const handleSelectAudioTrack = useCallback(
+        (nextAudioIdx: number) => {
+            setSelectedAudioIndex(nextAudioIdx);
+            setShowAudioMenu(false);
+            if (!activeSource || activeSource.audioIndex === nextAudioIdx) return;
+
+            const resumeAt = effectiveTime;
+            const nextSrc = buildRemuxStreamUrl({
+                url: currentItem.url,
+                startSec: resumeAt,
+                audioIndex: nextAudioIdx,
+                transcodeVideo: activeSource.transcodeVideo,
+                videoCodec: activeSource.videoCodec,
+            });
+            setIsLoading(true);
+            setCurrentTime(0);
+            setActiveSource({
+                ...activeSource,
+                mode: 'remux',
+                audioIndex: nextAudioIdx,
+                startOffsetSec: resumeAt,
+                src: nextSrc,
+            });
+        },
+        [activeSource, currentItem.url, effectiveTime]
+    );
 
     const adjustVolume = useCallback(
         (delta: number) => {
@@ -487,7 +805,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     break;
                 case 'escape':
                     e.preventDefault();
-                    if (document.fullscreenElement) {
+                    if (showAudioMenu) {
+                        setShowAudioMenu(false);
+                    } else if (document.fullscreenElement) {
                         document.exitFullscreen();
                     } else {
                         handleClose();
@@ -500,18 +820,41 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [adjustVolume, goTo, handleClose, hasPlaylist, index, playlist, resetControlsTimeout, seekRelative, toggleFullscreen, toggleMute, togglePlay]);
+    }, [
+        adjustVolume,
+        goTo,
+        handleClose,
+        hasPlaylist,
+        index,
+        playlist,
+        resetControlsTimeout,
+        seekRelative,
+        showAudioMenu,
+        toggleFullscreen,
+        toggleMute,
+        togglePlay,
+    ]);
 
     const handleMouseMove = () => {
         resetControlsTimeout();
     };
 
     const handleProgressChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const newTime = parseFloat(e.target.value);
+        if (activeSource?.mode === 'remux') {
+            setScrubTime(newTime);
+            return;
+        }
         const video = videoRef.current;
         if (!video) return;
-        const newTime = parseFloat(e.target.value);
         video.currentTime = newTime;
         setCurrentTime(newTime);
+    };
+
+    const commitProgressScrub = () => {
+        if (activeSource?.mode === 'remux' && scrubTime !== null) {
+            seekToTime(scrubTime);
+        }
     };
 
     const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -534,7 +877,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
 
     const formatTime = (timeInSeconds: number) => {
-        if (isNaN(timeInSeconds)) return '00:00';
+        if (!Number.isFinite(timeInSeconds) || timeInSeconds < 0) return '00:00';
         const hours = Math.floor(timeInSeconds / 3600);
         const minutes = Math.floor((timeInSeconds % 3600) / 60);
         const seconds = Math.floor(timeInSeconds % 60);
@@ -553,8 +896,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         window.location.href = intentUrl;
     };
 
-    const openVlcUniversal = () => {
-        window.location.href = `vlc://${currentItem.url.trim()}`;
+    const openVlcDesktop = () => {
+        downloadVlcM3u(currentItem.url, currentItem.filename);
     };
 
     const copyToClipboard = () => {
@@ -584,7 +927,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             : 'w-full py-3 rounded-xl text-sm font-semibold transition-all bg-white/5 hover:bg-white/10 text-gray-200';
         return (
             <>
-                {isAndroidBrowser && (
+                {isAndroidBrowser ? (
                     <button
                         onClick={openVlcAndroid}
                         className={
@@ -595,10 +938,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     >
                         Ouvrir avec VLC (Android)
                     </button>
+                ) : (
+                    <button onClick={openVlcDesktop} className={btnClass}>
+                        Ouvrir avec VLC (.m3u)
+                    </button>
                 )}
-                <button onClick={openVlcUniversal} className={btnClass}>
-                    Ouvrir avec VLC (vlc://)
-                </button>
                 <button
                     onClick={copyToClipboard}
                     className={`${btnClass} ${copied ? '!bg-green-600 !text-white' : ''}`}
@@ -609,11 +953,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         );
     };
 
+    const currentAudioTrack =
+        audioTracks.find((t) => t.index === selectedAudioIndex) ?? audioTracks[0];
+
     return (
         <div
             ref={containerRef}
             onMouseMove={handleMouseMove}
-            onMouseLeave={() => isPlaying && setShowControls(false)}
+            onMouseLeave={() => isPlaying && !showAudioMenu && setShowControls(false)}
             className="fixed inset-0 bg-black z-[200] flex items-center justify-center select-none overflow-hidden"
         >
             {/* Élément HTML5 Video */}
@@ -703,16 +1050,28 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 Fichier {index + 1}/{playlist!.length}
                             </span>
                         )}
+                        {activeSource?.mode === 'remux' && (
+                            <span
+                                className="hidden md:inline-flex items-center text-[11px] font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 rounded-full shrink-0"
+                                title={
+                                    activeSource.transcodeVideo
+                                        ? 'Vidéo H.264 + Audio AAC convertis à la volée'
+                                        : 'Vidéo directe + Audio AAC converti à la volée'
+                                }
+                            >
+                                {activeSource.transcodeVideo ? 'Transcodage H.264 + AAC' : 'Audio AAC'}
+                            </span>
+                        )}
                     </div>
 
                     <div className="flex items-center space-x-2">
                         <button
-                            onClick={isAndroidBrowser ? openVlcAndroid : openVlcUniversal}
+                            onClick={isAndroidBrowser ? openVlcAndroid : openVlcDesktop}
                             className="flex items-center space-x-1.5 px-3 py-1.5 bg-orange-600/90 hover:bg-orange-500 text-xs font-bold rounded-lg border border-orange-500/20 shadow"
-                            title="Ouvrir avec VLC"
+                            title={isAndroidBrowser ? 'Ouvrir avec VLC (Android)' : 'Ouvrir dans VLC (.m3u)'}
                         >
                             <Icons.ExternalLink size={12} />
-                            <span className="hidden sm:inline">VLC</span>
+                            <span className="hidden sm:inline">{isAndroidBrowser ? 'VLC' : 'VLC (.m3u)'}</span>
                         </button>
                     </div>
                 </div>
@@ -720,18 +1079,21 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 {/* Ligne 2 : Barre de progression */}
                 <div className="flex items-center space-x-4">
                     <span className="text-xs font-medium font-mono text-gray-300 w-12 text-right">
-                        {formatTime(currentTime)}
+                        {formatTime(displayedTime)}
                     </span>
                     <input
                         type="range"
                         min={0}
-                        max={duration || 100}
-                        value={currentTime}
+                        max={effectiveDuration || 100}
+                        value={effectiveDuration > 0 ? Math.min(displayedTime, effectiveDuration) : displayedTime}
                         onChange={handleProgressChange}
+                        onMouseUp={commitProgressScrub}
+                        onTouchEnd={commitProgressScrub}
+                        onKeyUp={commitProgressScrub}
                         className="flex-1 accent-brand-accent bg-white/20 h-1 rounded-full cursor-pointer hover:h-1.5 transition-all"
                     />
                     <span className="text-xs font-medium font-mono text-gray-300 w-12">
-                        {formatTime(duration)}
+                        {formatTime(effectiveDuration)}
                     </span>
                 </div>
 
@@ -794,8 +1156,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         )}
                     </div>
 
-                    {/* Partie droite : Volume, Vitesse, Plein écran */}
-                    <div className="flex items-center space-x-6 text-white">
+                    {/* Partie droite : Volume, Pistes audio, Vitesse, Plein écran */}
+                    <div className="flex items-center space-x-4 md:space-x-6 text-white">
                         {/* Contrôle de volume */}
                         <div className="flex items-center space-x-2 group/volume">
                             <button
@@ -815,6 +1177,53 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 className="w-0 opacity-0 group-hover/volume:w-16 group-hover/volume:opacity-100 accent-brand-accent h-1 rounded-full cursor-pointer transition-all duration-300"
                             />
                         </div>
+
+                        {/* Sélecteur de piste audio (mode remux) */}
+                        {activeSource?.mode === 'remux' && audioTracks.length > 0 && (
+                            <div className="relative">
+                                <button
+                                    onClick={() => setShowAudioMenu((prev) => !prev)}
+                                    className="flex items-center space-x-1.5 text-xs font-bold bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg border border-white/10 hover:border-white/20"
+                                    title="Pistes audio"
+                                >
+                                    <Icons.Languages size={15} />
+                                    <span className="hidden sm:inline">
+                                        {currentAudioTrack?.language
+                                            ? currentAudioTrack.language.toUpperCase()
+                                            : `Audio (${audioTracks.length})`}
+                                    </span>
+                                </button>
+
+                                {showAudioMenu && (
+                                    <div className="absolute right-0 bottom-12 w-72 bg-brand-900/95 backdrop-blur-xl border border-white/15 rounded-2xl p-2 shadow-2xl z-40">
+                                        <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                                            Pistes audio ({audioTracks.length})
+                                        </div>
+                                        <div className="max-h-60 overflow-y-auto space-y-1">
+                                            {audioTracks.map((track, idx) => {
+                                                const isSelected = track.index === selectedAudioIndex;
+                                                return (
+                                                    <button
+                                                        key={track.index}
+                                                        onClick={() => handleSelectAudioTrack(track.index)}
+                                                        className={`w-full flex items-center justify-between text-left px-3 py-2 rounded-xl text-xs transition-colors ${
+                                                            isSelected
+                                                                ? 'bg-brand-accent text-black font-bold'
+                                                                : 'text-gray-200 hover:bg-white/10'
+                                                        }`}
+                                                    >
+                                                        <span className="truncate pr-2">
+                                                            {formatAudioTrackLabel(track, idx)}
+                                                        </span>
+                                                        {isSelected && <Icons.Check size={14} className="shrink-0" />}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         {/* Vitesse de lecture */}
                         <button

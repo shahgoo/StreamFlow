@@ -33,7 +33,8 @@ import {
   SkipBack,
   SkipForward,
   Pause,
-  X
+  X,
+  Languages
 } from 'lucide-react';
 
 export const Icons = {
@@ -70,5 +71,6 @@ export const Icons = {
   SkipBack,
   SkipForward,
   Pause,
-  X
+  X,
+  Languages
 };

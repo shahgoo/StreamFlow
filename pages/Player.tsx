@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Icons } from '../components/Icon';
 import { VideoPlayer } from '../components/VideoPlayer';
@@ -6,7 +6,9 @@ import { TMDBService } from '../services/tmdb';
 import { WatchHistoryService } from '../services/watchHistory';
 import { StreamFlowPlayer, isNativeApp } from '../services/nativePlayer';
 import { playInApp, PlaylistEntry } from '../services/inAppPlayer';
+import { checkTranscoderHealth } from '../services/streamRemux';
 import { checkBrowserCompat } from '../utils/browserCompat';
+import { downloadVlcM3u, isDebridStreamUrl } from '../utils/vlcLauncher';
 
 export const Player: React.FC = () => {
     const { state } = useLocation();
@@ -17,6 +19,7 @@ export const Player: React.FC = () => {
     const [openingInApp, setOpeningInApp] = useState(false);
     const [nativeError, setNativeError] = useState<string | null>(null);
     const [showWebPlayer, setShowWebPlayer] = useState(false);
+    const [transcoderReady, setTranscoderReady] = useState(false);
 
     const streamUrl = state?.streamUrl;
     const filename = state?.filename || 'Vidéo';
@@ -34,6 +37,21 @@ export const Player: React.FC = () => {
     ).trim();
     const native = isNativeApp();
     const compat = useMemo(() => (native ? null : checkBrowserCompat(filename)), [filename, native]);
+    const isDebridUrl = useMemo(() => isDebridStreamUrl(streamUrl), [streamUrl]);
+
+    useEffect(() => {
+        if (native || !isDebridUrl) {
+            setTranscoderReady(false);
+            return;
+        }
+        const ac = new AbortController();
+        checkTranscoderHealth(ac.signal).then((ok) => {
+            if (!ac.signal.aborted) {
+                setTranscoderReady(ok);
+            }
+        });
+        return () => ac.abort();
+    }, [isDebridUrl, native]);
 
     // Redirection si aucun flux
     if (!streamUrl) {
@@ -138,9 +156,9 @@ export const Player: React.FC = () => {
         window.location.href = intentUrl;
     };
 
-    // Lien protocole vlc:// universel (pour PC ou Mac avec VLC installé)
-    const openVlcUniversal = () => {
-        window.location.href = `vlc://${streamUrl.trim()}`;
+    // Playlist .m3u pour VLC Desktop (Windows / Mac / Linux)
+    const openVlcDesktop = () => {
+        downloadVlcM3u(streamUrl, filename);
     };
 
     // Copie de lien avec support HTTP (Contextes non sécurisés)
@@ -284,26 +302,38 @@ export const Player: React.FC = () => {
                                 </button>
 
                                 {compat && compat.level !== 'ok' && (
-                                    <div
-                                        className={`rounded-2xl p-4 text-xs border space-y-1.5 ${
-                                            compat.level === 'unsupported'
-                                                ? 'bg-red-500/10 border-red-500/40 text-red-200'
-                                                : 'bg-amber-500/10 border-amber-500/40 text-amber-200'
-                                        }`}
-                                    >
-                                        <div className="flex items-center gap-2 font-bold">
-                                            <Icons.AlertCircle size={15} className="shrink-0" />
-                                            <span>Compatibilité navigateur limitée</span>
+                                    transcoderReady && isDebridUrl ? (
+                                        <div className="rounded-2xl p-4 text-xs border bg-emerald-500/10 border-emerald-500/40 text-emerald-200 space-y-1.5">
+                                            <div className="flex items-center gap-2 font-bold">
+                                                <Icons.CheckCircle size={15} className="shrink-0 text-emerald-400" />
+                                                <span>Audio &amp; vidéo compatibles automatiquement</span>
+                                            </div>
+                                            <p className="text-[11px] opacity-90">
+                                                La conversion à la volée (AC-3, E-AC-3, DTS, TrueHD, HEVC → AAC / H.264) est active pour lire ce fichier avec le son dans votre navigateur.
+                                            </p>
                                         </div>
-                                        <ul className="list-disc list-inside space-y-0.5 text-[11px] opacity-90">
-                                            {compat.reasons.map((reason, idx) => (
-                                                <li key={idx}>{reason}</li>
-                                            ))}
-                                        </ul>
-                                        <p className="text-[11px] opacity-80">
-                                            Si la lecture échoue, utilisez VLC ou copiez le lien ci-dessous.
-                                        </p>
-                                    </div>
+                                    ) : (
+                                        <div
+                                            className={`rounded-2xl p-4 text-xs border space-y-1.5 ${
+                                                compat.level === 'unsupported'
+                                                    ? 'bg-red-500/10 border-red-500/40 text-red-200'
+                                                    : 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-2 font-bold">
+                                                <Icons.AlertCircle size={15} className="shrink-0" />
+                                                <span>Compatibilité navigateur limitée</span>
+                                            </div>
+                                            <ul className="list-disc list-inside space-y-0.5 text-[11px] opacity-90">
+                                                {compat.reasons.map((reason, idx) => (
+                                                    <li key={idx}>{reason}</li>
+                                                ))}
+                                            </ul>
+                                            <p className="text-[11px] opacity-80">
+                                                Si la lecture échoue, utilisez VLC ou copiez le lien ci-dessous.
+                                            </p>
+                                        </div>
+                                    )
                                 )}
 
                                 <button
@@ -319,11 +349,11 @@ export const Player: React.FC = () => {
                         <div className={native ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
                             {!native && (
                                 <button
-                                    onClick={openVlcUniversal}
+                                    onClick={openVlcDesktop}
                                     className="flex items-center justify-center py-3 bg-brand-800/60 hover:bg-brand-800 text-white rounded-xl font-bold border border-white/10 transition-all active:scale-[0.98] text-xs"
                                 >
                                     <Icons.Play size={16} className="mr-2" />
-                                    VLC Universel (vlc://)
+                                    Ouvrir dans VLC (.m3u)
                                 </button>
                             )}
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'streamflow-cache-v1';
+const CACHE_NAME = 'streamflow-cache-v2';
 const ASSETS = [
   '/',
   '/index.html',
@@ -36,12 +36,17 @@ self.addEventListener('activate', (e) => {
 
 // Interception des requêtes (Network-first with local fallback)
 self.addEventListener('fetch', (e) => {
-  // Ignorer les requêtes d'API externes (AllDebrid, TMDB, Firebase)
+  // Ignorer les requêtes de streaming / transcodage et d'API externes
   if (
-    e.request.url.includes('api.alldebrid.com') ||
+    e.request.url.includes('/__stream/') ||
+    e.request.url.includes('debrid.it') ||
+    e.request.url.includes('alldebrid.com') ||
     e.request.url.includes('api.themoviedb.org') ||
     e.request.url.includes('firebase') ||
-    e.request.url.includes('firestore')
+    e.request.url.includes('firestore') ||
+    e.request.headers.has('range') ||
+    e.request.destination === 'video' ||
+    e.request.destination === 'audio'
   ) {
     return;
   }
