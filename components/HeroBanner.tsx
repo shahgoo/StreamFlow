@@ -87,13 +87,13 @@ export const HeroBannerComponent: React.FC<HeroBannerProps> = ({ mediaItems, onP
                 </div>
 
                 {/* Titre */}
-                <h1 className="text-3xl md:text-5xl font-black text-white leading-tight tracking-tight drop-shadow-md mb-3 line-clamp-2">
+                <h1 className="tv-hero-title text-3xl md:text-5xl font-black text-white leading-tight tracking-tight drop-shadow-md mb-3 line-clamp-2">
                     {title}
                 </h1>
 
                 {/* Synopsis */}
                 {tmdb.overview && (
-                    <p className="text-text-secondary text-sm md:text-base leading-relaxed mb-6 line-clamp-3 md:line-clamp-4 drop-shadow-sm font-medium">
+                    <p className="tv-hero-overview text-text-secondary text-sm md:text-base leading-relaxed mb-6 line-clamp-3 md:line-clamp-4 drop-shadow-sm font-medium">
                         {tmdb.overview}
                     </p>
                 )}

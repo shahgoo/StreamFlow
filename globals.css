@@ -199,12 +199,29 @@ html.tv-mode :is(button, a, [role="button"]):not([data-tv-compact]) {
   min-height: 48px;
 }
 html.tv-mode .tv-hero {
-  height: 42vh;
+  height: 50vh;
 }
 html.tv-mode .tv-grid {
-  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
-  gap: 0.875rem !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 1rem !important;
 }
 html.tv-mode .tv-row-card {
-  width: 8.25rem !important;
+  width: 9rem !important;
+}
+html.tv-mode .tv-hidden {
+  display: none !important;
+}
+html.tv-mode .tv-card-title {
+  font-size: 0.8125rem !important;
+  line-height: 1.1rem !important;
+}
+html.tv-mode .tv-hero-title {
+  font-size: 2rem !important;
+  line-height: 2.3rem !important;
+  margin-bottom: 0.5rem !important;
+}
+html.tv-mode .tv-hero-overview {
+  -webkit-line-clamp: 2 !important;
+  line-clamp: 2;
+  margin-bottom: 1rem !important;
 }

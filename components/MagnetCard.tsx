@@ -7,6 +7,8 @@ import { StorageUtils } from '../utils/storage';
 import { isTvMode } from '../utils/tvNavigation';
 import { SagaCollagePoster } from './SagaCollagePoster';
 
+const TV_MODE = isTvMode();
+
 interface MagnetCardProps {
     magnet: EnrichedMagnet | Magnet;
     posterPath?: string | null;
@@ -51,7 +53,7 @@ export const MagnetCardComponent: React.FC<MagnetCardProps> = ({ magnet, posterP
         return `linear-gradient(135deg, ${stringToColor(magnet.filename)}80 0%, #06080F 100%)`;
     }, [magnet.filename]);
 
-    const posterUrl = TMDBService.getImageUrl(posterPath, isTvMode() ? 'w342' : 'w500');
+    const posterUrl = TMDBService.getImageUrl(posterPath, TV_MODE ? 'w342' : 'w500');
 
     // Fichiers vidéo contenus dans le magnet
     const videoFiles = useMemo(() => {
@@ -140,10 +142,10 @@ export const MagnetCardComponent: React.FC<MagnetCardProps> = ({ magnet, posterP
                     style={{ background: fallbackGradient }}
                 >
                     <div className="absolute inset-0 flex flex-col items-center justify-center p-4">
-                         <div className="w-12 h-12 rounded-full bg-brand-accent/10 flex items-center justify-center mb-3">
+                         <div className="w-12 h-12 rounded-full bg-brand-accent/10 flex items-center justify-center mb-3 tv-hidden">
                               {parsed.type === 'tv' ? <Icons.Film className="text-brand-accent" size={24} /> : <Icons.Play className="text-brand-accent ml-0.5" size={24} fill="currentColor" />}
                          </div>
-                         <span className="text-white font-bold text-center text-sm md:text-base drop-shadow-md break-words line-clamp-3 px-2">
+                         <span className="tv-card-title text-white font-bold text-center text-sm md:text-base drop-shadow-md break-words line-clamp-3 px-2">
                             {displayName}
                          </span>
                          {parsed.year && (
@@ -183,8 +185,9 @@ export const MagnetCardComponent: React.FC<MagnetCardProps> = ({ magnet, posterP
             <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
                 <button
                     onClick={handleFavoriteClick}
+                    tabIndex={TV_MODE ? -1 : undefined}
                     data-tv-compact=""
-                    className={`p-2 rounded-xl shadow-md backdrop-blur-md transition-all duration-200 ${
+                    className={`p-2 rounded-xl shadow-md backdrop-blur-md transition-all duration-200 tv-hidden ${
                         isFav 
                         ? 'bg-red-500 text-white scale-110 shadow-red-500/50' 
                         : 'bg-black/60 text-white/70 hover:text-red-400 hover:bg-black/80'
@@ -207,7 +210,7 @@ export const MagnetCardComponent: React.FC<MagnetCardProps> = ({ magnet, posterP
 
             {/* Overlay d'informations au bas */}
             <div className="absolute inset-x-0 bottom-0 h-1/2 flex flex-col justify-end p-3.5 z-10 pointer-events-none">
-                 <p className="text-white text-xs md:text-sm font-bold truncate drop-shadow-md tracking-wide group-hover:text-brand-accent transition-colors duration-200">
+                 <p className={`text-white text-xs md:text-sm font-bold truncate drop-shadow-md tracking-wide group-hover:text-brand-accent transition-colors duration-200${posterUrl ? '' : ' tv-hidden'}`}>
                      {displayName}
                  </p>
                  <div className="flex items-center space-x-1.5 text-[10px] text-text-secondary mt-1 font-medium tracking-wide drop-shadow-sm">
