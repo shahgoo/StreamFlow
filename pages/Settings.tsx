@@ -3,6 +3,8 @@ import { Icons } from '../components/Icon';
 import { AlldebridService } from '../services/alldebrid';
 import { TMDBService } from '../services/tmdb';
 import { useApp } from '../contexts/AppContext';
+import { TvPlaybackSettings } from '../components/TvPlaybackSettings';
+import { isNativeApp } from '../services/nativePlayer';
 
 type ApiStatus = 'idle' | 'checking' | 'valid' | 'invalid';
 
@@ -349,6 +351,8 @@ export const Settings: React.FC = () => {
                         </div>
                     )}
                 </div>
+
+                {isNativeApp() && <TvPlaybackSettings />}
 
                 {/* TMDB Input */}
                 <div className="bg-brand-800 rounded-xl p-6 shadow-lg border border-white/5">
