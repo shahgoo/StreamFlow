@@ -201,7 +201,7 @@ export function initTvNavigation(): void {
           return;
         }
         const now = performance.now();
-        if (now - lastNavAt < NAV_THROTTLE_MS) {
+        if (e.repeat && now - lastNavAt < NAV_THROTTLE_MS) {
           e.preventDefault();
           return;
         }
