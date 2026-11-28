@@ -9,4 +9,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StreamFlowPlayerPlugin.class);
         super.onCreate(savedInstanceState);
     }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // Make sure the WebView owns D-pad focus after launch/resume
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().requestFocus();
+        }
+    }
 }

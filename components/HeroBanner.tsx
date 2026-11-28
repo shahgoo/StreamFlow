@@ -102,6 +102,7 @@ export const HeroBannerComponent: React.FC<HeroBannerProps> = ({ mediaItems, onP
                 <div className="flex items-center space-x-4">
                     <button 
                         onClick={() => onPlayClick(featuredItem)}
+                        data-tv-autofocus=""
                         className="btn-primary flex items-center justify-center font-bold px-8 py-3.5"
                     >
                         <Icons.Play size={20} className="mr-2" fill="currentColor" />

@@ -8,6 +8,7 @@ const NAV_THROTTLE_MS = 90;
 
 let initialized = false;
 let lastNavAt = 0;
+let userHasNavigated = false;
 
 /**
  * Returns true when running inside Capacitor native shell or when TV mode is forced for testing.
@@ -48,6 +49,7 @@ function getFocusableWithRects(root: ParentNode = getSearchRoot()): FocusableCan
   const nodes = root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
   for (let i = 0; i < nodes.length; i++) {
     const el = nodes[i];
+    if (el.getAttribute('tabindex') === '-1') continue;
     const rect = getVisibleRect(el);
     if (rect) {
       result.push({ el, rect });
@@ -58,22 +60,28 @@ function getFocusableWithRects(root: ParentNode = getSearchRoot()): FocusableCan
 
 function focusElement(el: HTMLElement | null | undefined): boolean {
   if (!el) return false;
+  // Keep the on-screen keyboard closed until the user presses OK on a text field
+  if (isTextEditable(el) && !el.readOnly) {
+    el.readOnly = true;
+    el.dataset.tvReadonly = '1';
+  }
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   return true;
 }
 
 function focusInitial(): void {
-  const active = document.activeElement as HTMLElement | null;
-  if (active && active !== document.body && document.contains(active) && getVisibleRect(active)) {
-    return;
-  }
   const root = getSearchRoot();
   const auto = root.querySelector<HTMLElement>('[data-tv-autofocus]');
+  const active = document.activeElement as HTMLElement | null;
+  const activeValid =
+    !!active && active !== document.body && document.contains(active) && getVisibleRect(active) !== null;
+  if (activeValid && (userHasNavigated || !auto || active === auto)) return;
   if (auto && getVisibleRect(auto)) {
     focusElement(auto);
     return;
   }
+  if (activeValid) return;
   const candidates = getFocusableWithRects(root);
   const outsideNav = candidates.find((c) => !c.el.closest('nav'));
   focusElement((outsideNav || candidates[0])?.el);
@@ -196,6 +204,7 @@ export function initTvNavigation(): void {
         if (
           (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
           isTextEditable(active) &&
+          !active.readOnly &&
           shouldAllowHorizontalCursorMove(active, e.key)
         ) {
           return;
@@ -205,6 +214,7 @@ export function initTvNavigation(): void {
           e.preventDefault();
           return;
         }
+        userHasNavigated = true;
         lastNavAt = now;
         if (moveFocus(e.key)) {
           e.preventDefault();
@@ -213,6 +223,16 @@ export function initTvNavigation(): void {
       }
 
       if (e.key === 'Enter' || e.key === 'NumpadEnter') {
+        userHasNavigated = true;
+        if (active && isTextEditable(active) && active.dataset.tvReadonly === '1') {
+          e.preventDefault();
+          active.readOnly = false;
+          delete active.dataset.tvReadonly;
+          active.blur();
+          active.focus({ preventScroll: true });
+          active.click();
+          return;
+        }
         if (active && active !== document.body) {
           const tag = active.tagName;
           if (!['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) {
@@ -237,11 +257,29 @@ export function initTvNavigation(): void {
     { capture: true }
   );
 
-  window.addEventListener('hashchange', () => {
-    window.setTimeout(focusInitial, 300);
+  let focusTimer: number | undefined;
+  const scheduleFocusInitial = (delay: number) => {
+    window.clearTimeout(focusTimer);
+    focusTimer = window.setTimeout(focusInitial, delay);
+  };
+  // Re-focus after async renders (library data, route changes, unmounted focused nodes)
+  const observer = new MutationObserver(() => {
+    const a = document.activeElement as HTMLElement | null;
+    if (
+      !a ||
+      a === document.body ||
+      !a.isConnected ||
+      (!userHasNavigated && !a.hasAttribute('data-tv-autofocus') && document.querySelector('[data-tv-autofocus]'))
+    ) {
+      scheduleFocusInitial(250);
+    }
   });
-
-  window.setTimeout(focusInitial, 300);
+  observer.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('hashchange', () => {
+    userHasNavigated = false;
+    scheduleFocusInitial(300);
+  });
+  scheduleFocusInitial(300);
 
   if (Capacitor.isNativePlatform()) {
     App.addListener('backButton', () => {
