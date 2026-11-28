@@ -208,7 +208,7 @@ export const TMDBService = {
     /**
      * Génère l'URL de l'image avec une taille spécifique
      */
-    getImageUrl: (path: string | null | undefined, size: 'w200' | 'w500' | 'w780' | 'w1280' | 'original' = 'w500') => {
+    getImageUrl: (path: string | null | undefined, size: 'w200' | 'w342' | 'w500' | 'w780' | 'w1280' | 'original' = 'w500') => {
         if (!path) return null;
         return `${IMAGE_BASE_URL}/${size}${path}`;
     }

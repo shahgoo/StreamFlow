@@ -4,7 +4,10 @@ import { App } from '@capacitor/app';
 const FOCUSABLE_SELECTOR =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea,[tabindex]:not([tabindex="-1"])';
 
+const NAV_THROTTLE_MS = 90;
+
 let initialized = false;
+let lastNavAt = 0;
 
 /**
  * Returns true when running inside Capacitor native shell or when TV mode is forced for testing.
@@ -20,27 +23,37 @@ export function isTvMode(): boolean {
   return new URLSearchParams(window.location.search).get('tv') === '1';
 }
 
-function isElementVisible(el: HTMLElement): boolean {
-  const style = window.getComputedStyle(el);
-  if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
-    return false;
-  }
+interface FocusableCandidate {
+  el: HTMLElement;
+  rect: DOMRect;
+}
+
+function getVisibleRect(el: HTMLElement): DOMRect | null {
   const rect = el.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0;
+  return rect.width > 0 && rect.height > 0 ? rect : null;
 }
 
 function getSearchRoot(): ParentNode {
   const modals = Array.from(
     document.querySelectorAll<HTMLElement>('[role="dialog"], [aria-modal="true"]')
-  ).filter((m) => isElementVisible(m));
+  ).filter((m) => getVisibleRect(m) !== null);
   if (modals.length > 0) {
     return modals[modals.length - 1];
   }
   return document;
 }
 
-function getFocusableCandidates(root: ParentNode = getSearchRoot()): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isElementVisible);
+function getFocusableWithRects(root: ParentNode = getSearchRoot()): FocusableCandidate[] {
+  const result: FocusableCandidate[] = [];
+  const nodes = root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+  for (let i = 0; i < nodes.length; i++) {
+    const el = nodes[i];
+    const rect = getVisibleRect(el);
+    if (rect) {
+      result.push({ el, rect });
+    }
+  }
+  return result;
 }
 
 function focusElement(el: HTMLElement | null | undefined): boolean {
@@ -52,18 +65,18 @@ function focusElement(el: HTMLElement | null | undefined): boolean {
 
 function focusInitial(): void {
   const active = document.activeElement as HTMLElement | null;
-  if (active && active !== document.body && document.contains(active) && isElementVisible(active)) {
+  if (active && active !== document.body && document.contains(active) && getVisibleRect(active)) {
     return;
   }
   const root = getSearchRoot();
   const auto = root.querySelector<HTMLElement>('[data-tv-autofocus]');
-  if (auto && isElementVisible(auto)) {
+  if (auto && getVisibleRect(auto)) {
     focusElement(auto);
     return;
   }
-  const candidates = getFocusableCandidates(root);
-  const outsideNav = candidates.find((el) => !el.closest('nav'));
-  focusElement(outsideNav || candidates[0]);
+  const candidates = getFocusableWithRects(root);
+  const outsideNav = candidates.find((c) => !c.el.closest('nav'));
+  focusElement((outsideNav || candidates[0])?.el);
 }
 
 function isTextEditable(el: HTMLElement | null): el is HTMLInputElement | HTMLTextAreaElement {
@@ -97,25 +110,27 @@ type Direction = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
 function moveFocus(direction: Direction): boolean {
   const root = getSearchRoot();
-  const candidates = getFocusableCandidates(root);
+  const candidates = getFocusableWithRects(root);
   if (candidates.length === 0) return false;
 
   const active = document.activeElement as HTMLElement | null;
   if (!active || active === document.body || !root.contains(active)) {
-    const inMain = candidates.find((el) => el.closest('main')) || candidates.find((el) => !el.closest('nav'));
-    return focusElement(inMain || candidates[0]);
+    const inMain =
+      candidates.find((c) => c.el.closest('main')) || candidates.find((c) => !c.el.closest('nav'));
+    return focusElement((inMain || candidates[0]).el);
   }
 
-  const aRect = active.getBoundingClientRect();
+  const activeEntry = candidates.find((c) => c.el === active);
+  const aRect = activeEntry ? activeEntry.rect : active.getBoundingClientRect();
   const ax = aRect.left + aRect.width / 2;
   const ay = aRect.top + aRect.height / 2;
 
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
 
-  for (const el of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const { el, rect: r } = candidates[i];
     if (el === active) continue;
-    const r = el.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
 
@@ -185,6 +200,12 @@ export function initTvNavigation(): void {
         ) {
           return;
         }
+        const now = performance.now();
+        if (now - lastNavAt < NAV_THROTTLE_MS) {
+          e.preventDefault();
+          return;
+        }
+        lastNavAt = now;
         if (moveFocus(e.key)) {
           e.preventDefault();
         }

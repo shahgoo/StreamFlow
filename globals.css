@@ -146,17 +146,35 @@ html.tv-mode *:focus {
 }
 html.tv-mode :is(a, button, input, select, textarea, [tabindex]):focus {
   outline: 3px solid var(--color-brand-accent);
-  outline-offset: 3px;
-  box-shadow: 0 0 0 6px rgba(245, 166, 35, 0.25), var(--shadow-glow-accent-lg);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(245, 166, 35, 0.35);
   position: relative;
   z-index: 5;
 }
+/* TV GPU perf: drop expensive backdrop blurs, transitions, animations and promoted layers */
+html.tv-mode *,
+html.tv-mode *::before,
+html.tv-mode *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition-property: none !important;
+  animation: none !important;
+}
+html.tv-mode .animate-spin {
+  animation: spin 1s linear infinite !important;
+}
+html.tv-mode .glass-panel,
+html.tv-mode .glass-card {
+  background: rgba(15, 19, 25, 0.97);
+}
 html.tv-mode [data-tv-card] {
-  transition: transform 0.15s ease-out;
-  will-change: transform;
+  will-change: auto;
+  transition-property: transform !important;
+  transition-duration: 0.12s !important;
+  transition-timing-function: ease-out !important;
 }
 html.tv-mode [data-tv-card]:focus {
-  transform: scale(1.06);
+  transform: scale(1.05);
 }
 html.tv-mode body {
   padding: 5vh 5vw; /* 5% overscan safe area */

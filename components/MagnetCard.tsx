@@ -4,6 +4,7 @@ import { Icons } from './Icon';
 import { TMDBService } from '../services/tmdb';
 import { parseMagnetName, isVideoFile } from '../utils/filename';
 import { StorageUtils } from '../utils/storage';
+import { isTvMode } from '../utils/tvNavigation';
 import { SagaCollagePoster } from './SagaCollagePoster';
 
 interface MagnetCardProps {
@@ -50,7 +51,7 @@ export const MagnetCardComponent: React.FC<MagnetCardProps> = ({ magnet, posterP
         return `linear-gradient(135deg, ${stringToColor(magnet.filename)}80 0%, #06080F 100%)`;
     }, [magnet.filename]);
 
-    const posterUrl = TMDBService.getImageUrl(posterPath, 'w500');
+    const posterUrl = TMDBService.getImageUrl(posterPath, isTvMode() ? 'w342' : 'w500');
 
     // Fichiers vidéo contenus dans le magnet
     const videoFiles = useMemo(() => {
