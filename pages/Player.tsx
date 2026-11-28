@@ -38,12 +38,22 @@ export const Player: React.FC = () => {
         setVlcMissing(false);
         setNativeError(null);
         setOpeningVlc(true);
+        const startedAt = Date.now();
         try {
             const result = await StreamFlowPlayer.openInVlc({
                 url: streamUrl.trim(),
                 title: filename,
                 positionMs: Math.round(initialTime * 1000),
             });
+            if (result && result.positionMs < 0) {
+                return;
+            }
+            if (result && result.durationMs === 0 && Date.now() - startedAt < 5000) {
+                setNativeError(
+                    "VLC s'est fermé immédiatement : le lien a peut-être expiré ou le format n'est pas pris en charge. Réessayez ou relancez depuis la fiche."
+                );
+                return;
+            }
             if (
                 result &&
                 result.durationMs > 0 &&

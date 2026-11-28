@@ -1,6 +1,7 @@
 package com.streamflow.tv
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -41,9 +42,8 @@ class StreamFlowPlayerPlugin : Plugin() {
         val title = call.getString("title") ?: ""
         val positionMs = call.getLong("positionMs") ?: 0L
 
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        fun buildBaseIntent(): Intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndTypeAndNormalize(Uri.parse(url), "video/*")
-            setPackage(VLC_PACKAGE)
             putExtra("title", title)
             if (positionMs > 0L) {
                 putExtra("position", positionMs)
@@ -53,13 +53,38 @@ class StreamFlowPlayerPlugin : Plugin() {
             }
         }
 
-        if (intent.resolveActivity(context.packageManager) == null) {
+        // Target VideoPlayerActivity directly so VLC does not bounce through StartActivity
+        // and immediately close the startActivityForResult session.
+        val directIntent = buildBaseIntent().apply {
+            component = ComponentName(VLC_PACKAGE, "org.videolan.vlc.gui.video.VideoPlayerActivity")
+        }
+
+        if (directIntent.resolveActivity(context.packageManager) != null) {
+            try {
+                startActivityForResult(call, directIntent, "handleVlcResult")
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Fall back to generic VLC package launch below
+            }
+        }
+
+        val fallbackIntent = buildBaseIntent().apply {
+            setPackage(VLC_PACKAGE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        if (fallbackIntent.resolveActivity(context.packageManager) == null) {
             call.reject("VLC is not installed", "VLC_NOT_INSTALLED")
             return
         }
 
         try {
-            startActivityForResult(call, intent, "handleVlcResult")
+            activity.startActivity(fallbackIntent)
+            call.resolve(
+                JSObject()
+                    .put("positionMs", -1L)
+                    .put("durationMs", 0L)
+            )
         } catch (_: ActivityNotFoundException) {
             call.reject("VLC is not installed", "VLC_NOT_INSTALLED")
         }
