@@ -40,4 +40,15 @@ test.describe('Navigation TV (D-pad)', () => {
     }
     expect(insideNav).toBe(true);
   });
+
+  test('N active pas tv-mode avec le User-Agent StreamFlowMobile/1.0', async ({ browser }) => {
+    const context = await browser.newContext({
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 StreamFlowMobile/1.0',
+    });
+    const page = await context.newPage();
+    await page.goto('/#/settings');
+    await expect(page.getByText('Configuration Alldebrid')).toBeVisible();
+    await expect(page.locator('html')).not.toHaveClass(/tv-mode/);
+    await context.close();
+  });
 });

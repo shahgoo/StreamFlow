@@ -238,7 +238,7 @@ export const Player: React.FC = () => {
 
                     {vlcMissing && (
                         <div className="bg-red-500/10 border border-red-500/40 rounded-2xl p-5 text-center space-y-4">
-                            <p className="text-sm font-bold text-white">VLC n'est pas installé sur cette TV</p>
+                            <p className="text-sm font-bold text-white">VLC n&apos;est pas installé sur cet appareil</p>
                             <p className="text-xs text-text-secondary">
                                 Installez VLC depuis le Google Play Store pour lire ce fichier vidéo.
                             </p>

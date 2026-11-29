@@ -36,4 +36,14 @@ test.describe('Navigation et Configuration Initiale', () => {
       await expect(page).toHaveURL(/.*#\/?$/);
     }
   });
+
+  test('Permet d importer un lien magique de configuration depuis Paramètres', async ({ page }) => {
+    await page.goto('/#/settings');
+    const payload = Buffer.from(JSON.stringify({ ad_apikey: 'demo-test-key' })).toString('base64');
+    const importField = page.getByPlaceholder(/Collez le lien magique/i);
+    await expect(importField).toBeVisible();
+    await importField.fill(`https://streamflow-app.vercel.app/#/setup/${payload}`);
+    await page.getByRole('button', { name: 'Appliquer' }).click();
+    await expect(page).toHaveURL(new RegExp(`#\\/setup\\/${payload.replace(/[+/=]/g, '\\$&')}`));
+  });
 });

@@ -5,7 +5,7 @@ import { AlldebridService } from '../services/alldebrid';
 import { useApp } from '../contexts/AppContext';
 
 export const Setup: React.FC = () => {
-    const { saveConfig } = useApp();
+    const { saveConfig, syncWithFirebase } = useApp();
     const { config } = useParams();
     const navigate = useNavigate();
     const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
@@ -34,6 +34,15 @@ export const Setup: React.FC = () => {
 
                 if (isValid) {
                     await saveConfig(settings.ad_apikey, settings.tmdb_apikey || '');
+                    if (settings.fb_apikey && settings.fb_projectid) {
+                        localStorage.setItem('fb_apikey', String(settings.fb_apikey).trim());
+                        localStorage.setItem('fb_projectid', String(settings.fb_projectid).trim());
+                        localStorage.setItem('fb_appid', String(settings.fb_appid || '').trim());
+                        localStorage.setItem('fb_authdomain', String(settings.fb_authdomain || '').trim());
+                        localStorage.setItem('fb_storagebucket', String(settings.fb_storagebucket || '').trim());
+                        localStorage.setItem('fb_messagingid', String(settings.fb_messagingid || '').trim());
+                        await syncWithFirebase();
+                    }
                     setStatus('success');
                     setMessage("Configuration terminée avec succès !");
                 } else {

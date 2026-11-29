@@ -1,19 +1,33 @@
 package com.streamflow.tv
 
+import android.annotation.SuppressLint
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -26,19 +40,32 @@ class PlayerActivity : AppCompatActivity() {
         private const val TAG = "SFPlayer"
     }
 
+    private lateinit var playerRoot: FrameLayout
     private lateinit var videoLayout: VLCVideoLayout
     private lateinit var bufferingView: ProgressBar
     private lateinit var messageView: TextView
+    private lateinit var topTouchBar: LinearLayout
     private lateinit var osdView: LinearLayout
     private lateinit var titleView: TextView
     private lateinit var indexView: TextView
-    private lateinit var progressBar: ProgressBar
+    private lateinit var progressBar: SeekBar
     private lateinit var timeView: TextView
+    private lateinit var touchControls: LinearLayout
+    private lateinit var tvHint: TextView
+    private lateinit var btnClose: Button
+    private lateinit var btnTracks: Button
+    private lateinit var btnPrev: Button
+    private lateinit var btnRew: Button
+    private lateinit var btnPlayPause: Button
+    private lateinit var btnFfwd: Button
+    private lateinit var btnNext: Button
 
     private lateinit var libVlc: LibVLC
     private lateinit var player: MediaPlayer
     private val handler = Handler(Looper.getMainLooper())
 
+    private var isTvDevice = true
+    private var isUserScrubbing = false
     private var index = 0
     private var caching = 3000
     private var startedOnce = false
@@ -51,6 +78,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private val hideOsdRunnable = Runnable {
         osdView.visibility = View.GONE
+        if (!isTvDevice) {
+            topTouchBar.visibility = View.GONE
+        }
         handler.removeCallbacks(osdTickRunnable)
     }
 
@@ -72,8 +102,33 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun detectTelevisionDevice(): Boolean {
+        val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        if (uiModeManager != null && uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
+            return true
+        }
+        val pm = packageManager
+        if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            return true
+        }
+        return !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isTvDevice = detectTelevisionDevice()
+
+        if (!isTvDevice) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
+
         setContentView(R.layout.activity_player)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -82,14 +137,27 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
 
+        playerRoot = findViewById(R.id.player_root)
         videoLayout = findViewById(R.id.video_layout)
         bufferingView = findViewById(R.id.buffering)
         messageView = findViewById(R.id.message)
+        topTouchBar = findViewById(R.id.top_touch_bar)
         osdView = findViewById(R.id.osd)
         titleView = findViewById(R.id.title)
         indexView = findViewById(R.id.index)
         progressBar = findViewById(R.id.progress)
         timeView = findViewById(R.id.time)
+        touchControls = findViewById(R.id.touch_controls)
+        tvHint = findViewById(R.id.tv_hint)
+        btnClose = findViewById(R.id.btn_close)
+        btnTracks = findViewById(R.id.btn_tracks)
+        btnPrev = findViewById(R.id.btn_prev)
+        btnRew = findViewById(R.id.btn_rew)
+        btnPlayPause = findViewById(R.id.btn_play_pause)
+        btnFfwd = findViewById(R.id.btn_ffwd)
+        btnNext = findViewById(R.id.btn_next)
+
+        configureControlsForDevice()
 
         caching = PlayerSession.networkCachingMs.coerceIn(500, 20000)
         libVlc = LibVLC(
@@ -105,6 +173,107 @@ class PlayerActivity : AppCompatActivity() {
         player.setEventListener { onPlayerEvent(it) }
 
         index = PlayerSession.startIndex.coerceIn(0, PlayerSession.items.size - 1)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun configureControlsForDevice() {
+        if (isTvDevice) {
+            topTouchBar.visibility = View.GONE
+            touchControls.visibility = View.GONE
+            tvHint.visibility = View.VISIBLE
+            progressBar.isFocusable = false
+            progressBar.isClickable = false
+            progressBar.isEnabled = false
+            progressBar.thumb = null
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        val padH = (20 * density).toInt()
+        val padV = (16 * density).toInt()
+        osdView.setPadding(padH, padV, padH, padV)
+
+        tvHint.visibility = View.GONE
+        touchControls.visibility = View.VISIBLE
+        topTouchBar.visibility = View.VISIBLE
+
+        val hasPlaylist = PlayerSession.items.size > 1
+        btnPrev.visibility = if (hasPlaylist) View.VISIBLE else View.GONE
+        btnNext.visibility = if (hasPlaylist) View.VISIBLE else View.GONE
+
+        btnClose.setOnClickListener {
+            emitProgress("closed")
+            finish()
+        }
+        btnTracks.setOnClickListener { showTracksDialog() }
+        btnPrev.setOnClickListener { previous() }
+        btnRew.setOnClickListener { seekBy(-10_000L) }
+        btnPlayPause.setOnClickListener { togglePause() }
+        btnFfwd.setOnClickListener { seekBy(10_000L) }
+        btnNext.setOnClickListener { next() }
+
+        progressBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isUserScrubbing = true
+                handler.removeCallbacks(hideOsdRunnable)
+            }
+
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val dur = player.length.let { if (it > 0) it else lastDurationMs }
+                if (dur > 0) {
+                    val targetPos = (progress.toLong() * dur) / 1000L
+                    timeView.text = "${formatTime(targetPos)} / ${formatTime(dur)}"
+                }
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isUserScrubbing = false
+                if (seekBar == null) return
+                val dur = player.length.let { if (it > 0) it else lastDurationMs }
+                if (dur > 1000L && player.isSeekable) {
+                    val target = ((seekBar.progress.toLong() * dur) / 1000L).coerceIn(0L, dur - 1000L)
+                    player.setTime(target)
+                    lastPositionMs = target
+                }
+                showOsd(autoHide = true)
+            }
+        })
+
+        val gestureDetector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (osdView.visibility == View.VISIBLE) {
+                        handler.removeCallbacks(hideOsdRunnable)
+                        osdView.visibility = View.GONE
+                        topTouchBar.visibility = View.GONE
+                        handler.removeCallbacks(osdTickRunnable)
+                    } else {
+                        showOsd(autoHide = true)
+                    }
+                    return true
+                }
+
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    val width = playerRoot.width.takeIf { it > 0 } ?: return false
+                    when {
+                        e.x < width * 0.35f -> seekBy(-10_000L)
+                        e.x > width * 0.65f -> seekBy(10_000L)
+                        else -> togglePause()
+                    }
+                    return true
+                }
+            }
+        )
+
+        videoLayout.isClickable = true
+        videoLayout.setOnTouchListener { _, event ->
+            gestureDetector.onTouchEvent(event)
+            true
+        }
     }
 
     override fun onStart() {
@@ -133,6 +302,12 @@ class PlayerActivity : AppCompatActivity() {
         player.release()
         libVlc.release()
         super.onDestroy()
+    }
+
+    private fun updatePlayPauseButton(playing: Boolean) {
+        if (!isTvDevice) {
+            btnPlayPause.text = if (playing) "⏸ Pause" else "▶ Lire"
+        }
     }
 
     private fun playCurrent() {
@@ -200,10 +375,16 @@ class PlayerActivity : AppCompatActivity() {
                     bufferingView.visibility = View.GONE
                     messageView.visibility = View.GONE
                     inBufferingStall = false
+                    updatePlayPauseButton(true)
                     prefetchNext()
                     handler.removeCallbacks(progressTickRunnable)
                     handler.postDelayed(progressTickRunnable, 10000)
                     Log.i(TAG, "item ${index + 1}/${PlayerSession.items.size} playing")
+                }
+
+                MediaPlayer.Event.Paused,
+                MediaPlayer.Event.Stopped -> {
+                    updatePlayPauseButton(false)
                 }
 
                 MediaPlayer.Event.Buffering -> {
@@ -245,7 +426,12 @@ class PlayerActivity : AppCompatActivity() {
                 MediaPlayer.Event.EncounteredError -> {
                     Log.w(TAG, "item ${index + 1}/${PlayerSession.items.size} encountered playback error")
                     PlayerEventBus.emit("error", index, lastPositionMs, lastDurationMs, "playback error")
-                    showError("Lecture impossible. ↓ fichier suivant · Retour pour quitter")
+                    val errText = if (isTvDevice) {
+                        "Lecture impossible. ↓ fichier suivant · Retour pour quitter"
+                    } else {
+                        "Lecture impossible. Utilisez Suivant ou Retour."
+                    }
+                    showError(errText)
                 }
             }
         }
@@ -283,6 +469,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showOsd(autoHide: Boolean = true) {
         osdView.visibility = View.VISIBLE
+        if (!isTvDevice) {
+            topTouchBar.visibility = View.VISIBLE
+        }
         updateOsdProgress()
         handler.removeCallbacks(osdTickRunnable)
         handler.postDelayed(osdTickRunnable, 1000)
@@ -293,6 +482,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateOsdProgress() {
+        if (isUserScrubbing) return
         val pos = player.time.let { if (it >= 0) it else lastPositionMs }
         val dur = player.length.let { if (it > 0) it else lastDurationMs }
         progressBar.progress = if (dur > 0) ((pos * 1000L) / dur).toInt().coerceIn(0, 1000) else 0
@@ -321,10 +511,12 @@ class PlayerActivity : AppCompatActivity() {
     private fun togglePause() {
         if (player.isPlaying) {
             player.pause()
+            updatePlayPauseButton(false)
             emitProgress("progress")
             showOsd(autoHide = false)
         } else {
             player.play()
+            updatePlayPauseButton(true)
             showOsd(autoHide = true)
         }
     }

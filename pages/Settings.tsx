@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Icons } from '../components/Icon';
 import { AlldebridService } from '../services/alldebrid';
 import { TMDBService } from '../services/tmdb';
@@ -9,6 +10,7 @@ import { isNativeApp } from '../services/nativePlayer';
 type ApiStatus = 'idle' | 'checking' | 'valid' | 'invalid';
 
 export const Settings: React.FC = () => {
+    const navigate = useNavigate();
     const {
         adApiKey,
         tmdbApiKey,
@@ -49,6 +51,8 @@ export const Settings: React.FC = () => {
     const [generatedLink, setGeneratedLink] = useState('');
     const [copied, setCopied] = useState(false);
     const [newPin, setNewPin] = useState('');
+    const [importInput, setImportInput] = useState('');
+    const [importError, setImportError] = useState('');
 
     useEffect(() => {
         if (contextPin) {
@@ -179,10 +183,19 @@ export const Settings: React.FC = () => {
     const generateShareLink = () => {
         if (!apiKey) return;
         
-        const config = {
+        const config: Record<string, string | undefined> = {
             ad_apikey: apiKey,
             tmdb_apikey: tmdbKey || undefined
         };
+
+        if (fbApiKey.trim() && fbProjectId.trim()) {
+            config.fb_apikey = fbApiKey.trim();
+            config.fb_projectid = fbProjectId.trim();
+            if (fbAppId.trim()) config.fb_appid = fbAppId.trim();
+            if (fbAuthDomain.trim()) config.fb_authdomain = fbAuthDomain.trim();
+            if (fbStorageBucket.trim()) config.fb_storagebucket = fbStorageBucket.trim();
+            if (fbMessagingSenderId.trim()) config.fb_messagingid = fbMessagingSenderId.trim();
+        }
         
         // Create base64 string
         const base64Config = btoa(JSON.stringify(config));
@@ -191,6 +204,24 @@ export const Settings: React.FC = () => {
         
         setGeneratedLink(link);
         setShowShare(true);
+    };
+
+    const handleImportConfig = () => {
+        const raw = importInput.trim();
+        if (!raw) return;
+        const setupMatch = raw.match(/\/setup\/([^\s#?]+)/i);
+        const extracted = (setupMatch ? setupMatch[1] : raw).replace(/^\/+|\/+$/g, '');
+        try {
+            const parsed = JSON.parse(atob(extracted));
+            if (!parsed || !parsed.ad_apikey) {
+                throw new Error('Invalid config');
+            }
+        } catch {
+            setImportError('Lien ou code de configuration invalide.');
+            return;
+        }
+        setImportError('');
+        navigate(`/setup/${extracted}`);
     };
 
     const copyToClipboard = () => {
@@ -520,6 +551,35 @@ export const Settings: React.FC = () => {
                             <p className="text-xs text-indigo-300 mt-2">Envoyez ce lien sur l'appareil cible. Il suffit de l'ouvrir pour configurer l'application.</p>
                         </div>
                     )}
+
+                    <div className="mt-5 pt-4 border-t border-indigo-400/20">
+                        <p className="text-xs font-bold text-indigo-200 uppercase tracking-wider mb-2">
+                            Importer un lien ou code d&apos;installation
+                        </p>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                                type="text"
+                                value={importInput}
+                                onChange={(e) => {
+                                    setImportInput(e.target.value);
+                                    if (importError) setImportError('');
+                                }}
+                                placeholder="Collez le lien magique ou le code..."
+                                className="flex-1 bg-brand-900/90 border border-indigo-400/30 rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:ring-1 focus:ring-indigo-400 outline-none"
+                            />
+                            <button
+                                type="button"
+                                onClick={handleImportConfig}
+                                disabled={!importInput.trim()}
+                                className="px-4 py-2 bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white rounded-lg text-xs font-bold transition-colors shrink-0"
+                            >
+                                Appliquer
+                            </button>
+                        </div>
+                        {importError && (
+                            <p className="text-xs text-red-400 mt-1.5">{importError}</p>
+                        )}
+                    </div>
                 </div>
 
                 {/* Security PIN */}

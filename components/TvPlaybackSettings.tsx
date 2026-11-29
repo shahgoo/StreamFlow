@@ -25,7 +25,7 @@ export const TvPlaybackSettings: React.FC = () => {
         <div className="bg-brand-800 rounded-xl p-6 shadow-lg border border-white/5">
             <label className="flex items-center text-lg font-semibold text-white mb-4">
                 <Icons.Play className="mr-2 text-brand-accent" size={20} />
-                Lecture (TV)
+                Lecteur intégré (LibVLC)
             </label>
             <p className="text-sm text-gray-300 font-medium mb-3">Mémoire tampon réseau</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

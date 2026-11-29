@@ -87,18 +87,64 @@ export function browserSupportsHevcMp4(canPlay: (mime: string) => boolean = defa
   );
 }
 
-/**
- * Checks whether the local Vite/Node FFmpeg stream transcoder middleware is running.
- */
-export async function checkTranscoderHealth(signal?: AbortSignal): Promise<boolean> {
+let resolvedTranscoderBaseUrl: string | null | undefined;
+
+async function probeHealthEndpoint(baseUrl: string, signal?: AbortSignal): Promise<boolean> {
+  const timeoutController = new AbortController();
+  const timeoutId = window.setTimeout(() => timeoutController.abort(), 800);
+  const onParentAbort = () => timeoutController.abort();
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+
   try {
-    const res = await fetch('/__stream/health', { signal, cache: 'no-store' });
+    const res = await fetch(`${baseUrl}/__stream/health`, {
+      signal: timeoutController.signal,
+      cache: 'no-store',
+    });
     if (!res.ok) return false;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) return false;
     const data = await res.json();
     return Boolean(data?.available);
   } catch {
     return false;
+  } finally {
+    window.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onParentAbort);
   }
+}
+
+/**
+ * Resolves the active FFmpeg transcoder base URL (same-origin Vite/preview server,
+ * configured VITE_STREAM_SERVER_URL, or local companion on 127.0.0.1:4173 / 5173).
+ */
+export async function resolveTranscoderBaseUrl(signal?: AbortSignal): Promise<string | null> {
+  if (resolvedTranscoderBaseUrl !== undefined && resolvedTranscoderBaseUrl !== null) {
+    return resolvedTranscoderBaseUrl;
+  }
+
+  const configuredUrl = (import.meta.env.VITE_STREAM_SERVER_URL || '').trim().replace(/\/+$/, '');
+  const candidates = configuredUrl
+    ? [configuredUrl]
+    : ['', 'http://127.0.0.1:4173', 'http://127.0.0.1:5173'];
+
+  const deduped = Array.from(new Set(candidates));
+  for (const base of deduped) {
+    if (signal?.aborted) return null;
+    if (await probeHealthEndpoint(base, signal)) {
+      resolvedTranscoderBaseUrl = base;
+      return base;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Checks whether a local Vite/Node FFmpeg stream transcoder middleware is running.
+ */
+export async function checkTranscoderHealth(signal?: AbortSignal): Promise<boolean> {
+  const baseUrl = await resolveTranscoderBaseUrl(signal);
+  return baseUrl !== null;
 }
 
 /**
@@ -111,12 +157,17 @@ export async function probeDebridStream(
 ): Promise<StreamProbeResult | null> {
   if (!isDebridStreamUrl(url)) return null;
 
+  const baseUrl = await resolveTranscoderBaseUrl(signal);
+  if (baseUrl === null) return null;
+
   try {
-    const res = await fetch(`/__stream/probe?url=${encodeURIComponent(url.trim())}`, {
+    const res = await fetch(`${baseUrl}/__stream/probe?url=${encodeURIComponent(url.trim())}`, {
       signal,
       cache: 'no-store',
     });
     if (!res.ok) return null;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) return null;
     const data = await res.json();
     if (!data?.available) return null;
     return {
@@ -232,5 +283,6 @@ export function buildRemuxStreamUrl(params: {
     transcodeVideo: params.transcodeVideo ? '1' : '0',
     vcodec: params.videoCodec || '',
   });
-  return `/__stream/remux?${sp.toString()}`;
+  const baseUrl = resolvedTranscoderBaseUrl ?? '';
+  return `${baseUrl}/__stream/remux?${sp.toString()}`;
 }

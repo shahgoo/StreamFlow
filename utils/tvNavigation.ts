@@ -7,21 +7,43 @@ const FOCUSABLE_SELECTOR =
 const NAV_THROTTLE_MS = 90;
 
 let initialized = false;
+let nativeListenersInitialized = false;
 let lastNavAt = 0;
 let userHasNavigated = false;
 
 /**
- * Returns true when running inside Capacitor native shell or when TV mode is forced for testing.
+ * Returns true when running inside Capacitor native TV shell or when TV mode is forced for testing.
  */
 export function isTvMode(): boolean {
   if (typeof window === 'undefined') return false;
-  if (Capacitor.isNativePlatform()) return true;
+  if (Capacitor.isNativePlatform()) {
+    return !/StreamFlowMobile/i.test(navigator.userAgent || '');
+  }
   try {
     if (window.localStorage.getItem('streamflow_tv_mode') === '1') return true;
   } catch {
     // Ignore storage access failures
   }
   return new URLSearchParams(window.location.search).get('tv') === '1';
+}
+
+function initNativeAppListeners(): void {
+  if (nativeListenersInitialized || !Capacitor.isNativePlatform()) return;
+  nativeListenersInitialized = true;
+
+  App.addListener('backButton', () => {
+    goBack();
+  });
+
+  App.addListener('appUrlOpen', ({ url }) => {
+    const prefix = 'streamflow://setup/';
+    if (url && url.startsWith(prefix)) {
+      const config = url.slice(prefix.length).replace(/^\/+/, '');
+      if (config) {
+        window.location.hash = `#/setup/${config}`;
+      }
+    }
+  });
 }
 
 interface FocusableCandidate {
@@ -190,6 +212,7 @@ export function goBack(): void {
  * Initializes spatial D-pad navigation, Back button handling, and deep link routing in TV mode.
  */
 export function initTvNavigation(): void {
+  initNativeAppListeners();
   if (initialized || !isTvMode()) return;
   initialized = true;
 
@@ -280,20 +303,4 @@ export function initTvNavigation(): void {
     scheduleFocusInitial(300);
   });
   scheduleFocusInitial(300);
-
-  if (Capacitor.isNativePlatform()) {
-    App.addListener('backButton', () => {
-      goBack();
-    });
-
-    App.addListener('appUrlOpen', ({ url }) => {
-      const prefix = 'streamflow://setup/';
-      if (url && url.startsWith(prefix)) {
-        const config = url.slice(prefix.length).replace(/^\/+/, '');
-        if (config) {
-          window.location.hash = `#/setup/${config}`;
-        }
-      }
-    });
-  }
 }

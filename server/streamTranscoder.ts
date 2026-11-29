@@ -407,11 +407,34 @@ function handleRemuxRequest(
   });
 }
 
+const ALLOWED_CORS_ORIGIN =
+  /^(?:http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?|https:\/\/[a-z0-9-]+\.vercel\.app)$/i;
+
+function applyCorsHeaders(req: IncomingMessage, res: ServerResponse): void {
+  const originHeader = req.headers.origin;
+  const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+  if (!origin || !ALLOWED_CORS_ORIGIN.test(origin)) return;
+
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+}
+
 function attachStreamMiddleware(middlewares: Connect.Server): void {
   middlewares.use((req, res, next) => {
     const rawUrl = req.url || '';
     if (!rawUrl.startsWith('/__stream/')) {
       next();
+      return;
+    }
+
+    applyCorsHeaders(req, res);
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'Cache-Control': 'no-store' });
+      res.end();
       return;
     }
 

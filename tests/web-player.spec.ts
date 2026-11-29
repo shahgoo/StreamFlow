@@ -100,6 +100,17 @@ test.describe('Lecteur Web HTML5', () => {
 
     const localProbe = await request.get('/__stream/probe?url=' + encodeURIComponent('http://127.0.0.1/secret.mkv'));
     expect(localProbe.status()).toBe(400);
+
+    const pnaPreflight = await request.fetch('/__stream/health', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://streamflow-app.vercel.app',
+        'Access-Control-Request-Private-Network': 'true',
+      },
+    });
+    expect(pnaPreflight.status()).toBe(204);
+    expect(pnaPreflight.headers()['access-control-allow-origin']).toBe('https://streamflow-app.vercel.app');
+    expect(pnaPreflight.headers()['access-control-allow-private-network']).toBe('true');
   });
 
   test('Mode remux debrid : lit l audio décode, permet de changer de piste et télécharge le .m3u', async ({ page }) => {
